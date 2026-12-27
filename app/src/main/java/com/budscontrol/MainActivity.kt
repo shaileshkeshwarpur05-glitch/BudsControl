@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.whenResumed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -286,9 +288,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Run permission/connect flow after the Activity view is attached.
-        // Never launch Activity Result APIs from inside Compose composition.
-        window.decorView.post { askPermission() }
+        // Wait until the Activity is RESUMED before launching the permission
+        // contract. Posting to decorView alone does not guarantee lifecycle state.
+        lifecycleScope.launch {
+            lifecycle.whenResumed {
+                askPermission()
+            }
+        }
     }
 
     @Composable
