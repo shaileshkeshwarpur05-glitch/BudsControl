@@ -67,6 +67,43 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         }
     }
 
+    @Synchronized fun readCurrentEq(): Int {
+        val response = request(T310Protocol.GET_EQ, byteArrayOf()).ok()
+        return response.getOrNull(1)?.toInt()?.and(255)
+            ?: error("Earbuds returned an empty EQ response")
+    }
+
+    @Synchronized fun readFeatureStates(): Map<Int, Boolean> {
+        // T310 model profile: game, voice enhancement, dual connection,
+        // spatial audio and bass engine status IDs.
+        val ids = byteArrayOf(0x05, 0x06, 0x09, 0x11, 0x1B, 0x1D)
+        val payload = byteArrayOf(ids.size.toByte()) + ids
+        val response = request(T310Protocol.GET_FEATURES, payload).ok()
+        check(response.size >= 2) { "Short feature-state response" }
+        val count = response[1].toInt() and 255
+        val states = mutableMapOf<Int, Boolean>()
+        var offset = 2
+        repeat(count) {
+            if (offset + 1 < response.size) {
+                val id = response[offset].toInt() and 255
+                val value = response[offset + 1].toInt() and 255
+                states[id] = value != 0
+            }
+            offset += 2
+        }
+        return states
+    }
+
+    @Synchronized fun setFeature(id: Int, enabled: Boolean): Map<Int, Boolean> {
+        require(id in listOf(0x06, 0x09, 0x11, 0x1B, 0x1D))
+        request(T310Protocol.SET_FEATURE, byteArrayOf(id.toByte(), if (enabled) 1 else 0)).ok()
+        val states = readFeatureStates()
+        check(states[id] == enabled) {
+            "Feature $id verification failed: requested $enabled, earbuds reported ${states[id]}"
+        }
+        return states
+    }
+
     @Synchronized fun setEq(id: Int) {
         require(id in 0..3)
         request(T310Protocol.SET_EQ, byteArrayOf(id.toByte())).ok()
