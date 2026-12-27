@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -38,16 +39,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFF2196F3),
+                background = Color(0xFF000000),
+                surface = Color(0xFF101010),
+                surfaceVariant = Color(0xFF191919),
+                onBackground = Color(0xFFFFFFFF),
+                onSurface = Color(0xFFFFFFFF),
+                onSurfaceVariant = Color(0xFFBDBDBD)
+            )) {
                 val scope = rememberCoroutineScope()
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF000000)) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text("BudsControl", style = MaterialTheme.typography.headlineLarge)
                         Text("realme Buds T310", style = MaterialTheme.typography.titleMedium)
-                        ElevatedCard(Modifier.fillMaxWidth()) {
+                        ElevatedCard(Modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF101010))) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(deviceLabel, style = MaterialTheme.typography.titleLarge)
                                 Text(status, style = MaterialTheme.typography.bodyMedium)
