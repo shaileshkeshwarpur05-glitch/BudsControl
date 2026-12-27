@@ -10,24 +10,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private var status by mutableStateOf("Pair your T310 in Android Bluetooth settings.")
+    private var status by mutableStateOf("Looking for your paired T310…")
     private var paired by mutableStateOf<List<BluetoothDevice>>(emptyList())
     private var deviceLabel by mutableStateOf("No device connected")
-    private var battery by mutableStateOf("Battery: —")
+    private var battery by mutableStateOf("Battery: checking…")
+    private var busy by mutableStateOf(false)
     private var client: T310Controller? = null
+    private var autoConnectPending = false
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) findPaired() else status = "Bluetooth permission required."
+        if (it) connectPairedDevice() else status = "Bluetooth permission required."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,52 +41,67 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val scope = rememberCoroutineScope()
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Text("BudsControl", style = MaterialTheme.typography.headlineLarge)
-                        Text("Realme Buds T310 • Community alpha")
+                        Text("realme Buds T310", style = MaterialTheme.typography.titleMedium)
                         ElevatedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(deviceLabel, style = MaterialTheme.typography.titleLarge)
-                                Text(status)
-                                Text(battery)
+                                Text(status, style = MaterialTheme.typography.bodyMedium)
+                                Text(battery, style = MaterialTheme.typography.titleMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { connectPairedDevice(scope) }, enabled = !busy) { Text("Reconnect") }
+                                    OutlinedButton(onClick = { readBattery(scope) }, enabled = client != null && !busy) { Text("Refresh battery") }
+                                }
                             }
                         }
-                        Button(onClick = { askPermission() }, modifier = Modifier.fillMaxWidth()) { Text("Find paired T310") }
-                        paired.forEach { d ->
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    status = "Connecting…"
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            client?.close()
-                                            client = null
-                                            T310Controller(d).also { it.connect() }
-                                        }
-                                    }
-                                    result.onSuccess {
-                                        client = it
-                                        deviceLabel = d.name ?: "Realme Buds T310"
-                                        status = "Connected"
-                                        readBattery(scope)
-                                    }.onFailure {
-                                        status = "Connection failed: ${it.message}"
-                                    }
-                                }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Connect: ${d.name ?: "T310"}") }
+
+                        FeatureCard("Noise control", "ANC, Transparency and Off") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("ANC") }
+                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("Transparency") }
+                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("Off") }
+                            }
                         }
-                        HorizontalDivider()
-                        Text("Noise control", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }) { Text("ANC") }
-                            Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }) { Text("Transparency") }
+
+                        FeatureCard("Sound effects", "EQ and audio enhancements") {
+                            Text("EQ presets", style = MaterialTheme.typography.titleSmall)
+                            listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").forEachIndexed { i, name ->
+                                OutlinedButton(
+                                    onClick = { send(scope, name) { setEq(i) } },
+                                    enabled = client != null && !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(name) }
+                            }
+                            HorizontalDivider()
+                            FeatureStatusRow("Dynamic Audio", "Protocol integration pending")
+                            FeatureStatusRow("Spatial Audio", "Protocol integration pending")
+                            FeatureStatusRow("Volume Enhancer", "Checking Android / firmware support")
+                            FeatureStatusRow("Enhance Voices", "Protocol integration pending")
+                            FeatureStatusRow("Wind Noise Reduction", "T310 support documented; integration pending")
                         }
-                        OutlinedButton(onClick = { send(scope, "Normal") { setNoise(T310Protocol.NORMAL) } }, modifier = Modifier.fillMaxWidth()) { Text("Normal / Off") }
-                        Text("EQ presets", style = MaterialTheme.typography.titleMedium)
-                        listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").forEachIndexed { i, name ->
-                            OutlinedButton(onClick = { send(scope, name) { setEq(i) } }, modifier = Modifier.fillMaxWidth()) { Text(name) }
+
+                        FeatureCard("Other", "Additional T310 controls") {
+                            FeatureStatusRow("Dual-device connection", "Protocol integration pending")
+                            FeatureStatusRow("Game mode", "T310 support documented; integration pending")
+                            FeatureStatusRow("Earbud fit test", "Needs verified fit-test workflow")
+                            FeatureStatusRow("Find My Earbuds", "Earbud-speaker locating command integration pending")
+                            FeatureStatusRow("Button settings", "Left/right gesture mapping integration pending")
                         }
-                        OutlinedButton(onClick = { readBattery(scope) }, modifier = Modifier.fillMaxWidth()) { Text("Refresh battery") }
-                        Text("ALPHA: community reverse-engineered protocol; Android device behaviour still requires hardware testing. Close realme Link before connecting.", style = MaterialTheme.typography.bodySmall)
+
+                        Text(
+                            "MindFlow Mode is intentionally excluded. Features marked pending are not presented as working controls until their T310 commands are implemented and verified.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Community alpha • Close realme Link before connecting.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -89,51 +109,118 @@ class MainActivity : ComponentActivity() {
         askPermission()
     }
 
-    private fun send(scope: kotlinx.coroutines.CoroutineScope, label: String, action: T310Controller.() -> Unit) {
-        scope.launch {
-            val c = client ?: run { status = "Connect earbuds first."; return@launch }
-            status = "Sending $label…"
-            val result = withContext(Dispatchers.IO) { runCatching { c.action() } }
-            result.onSuccess {
-                status = if (label in listOf("ANC", "Transparency", "Normal")) {
-                    "$label command acknowledged"
-                } else {
-                    "$label selected and verified by earbuds"
-                }
-            }.onFailure {
-                client?.close()
-                client = null
-                status = "Connection lost: ${it.message}. Tap Connect again."
+    @Composable
+    private fun FeatureCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                content()
             }
         }
     }
 
-    private fun readBattery(scope: kotlinx.coroutines.CoroutineScope) {
+    @Composable
+    private fun FeatureStatusRow(title: String, detail: String) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    private fun send(scope: CoroutineScope, label: String, action: T310Controller.() -> Unit) {
+        scope.launch {
+            val c = client ?: run { status = "Connect earbuds first."; return@launch }
+            busy = true
+            status = "Sending $label…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.action() } }
+            result.onSuccess {
+                status = "$label command acknowledged"
+            }.onFailure {
+                client?.close()
+                client = null
+                battery = "Battery: unavailable"
+                status = "Connection lost: ${it.message}. Reconnect to continue."
+            }
+            busy = false
+        }
+    }
+
+    private fun readBattery(scope: CoroutineScope) {
         scope.launch {
             val c = client ?: return@launch
+            busy = true
+            battery = "Battery: refreshing…"
             val result = withContext(Dispatchers.IO) { runCatching { c.readBattery() } }
             result.onSuccess { battery = it }.onFailure {
                 client?.close()
                 client = null
-                status = "Battery read failed; connection closed: ${it.message}"
+                battery = "Battery: unavailable"
+                status = "Battery read failed: ${it.message}. Reconnect to continue."
             }
+            busy = false
         }
     }
 
     private fun askPermission() {
         if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        } else findPaired()
+        } else connectPairedDevice()
     }
 
-    private fun findPaired() {
+    private fun connectPairedDevice(scope: CoroutineScope? = null) {
+        val jobScope = scope ?: kotlinx.coroutines.CoroutineScope(Dispatchers.Main)
         paired = runCatching {
             getSystemService(BluetoothManager::class.java).adapter?.bondedDevices?.filter {
                 (it.name ?: "").contains("T310", true)
             } ?: emptyList()
         }.getOrElse { status = "Bluetooth error: ${it.message}"; emptyList() }
-        if (paired.isEmpty()) status = "No paired T310 found. Pair it in Bluetooth settings."
+
+        val d = paired.firstOrNull()
+        if (d == null) {
+            status = "No paired T310 found. Pair it in Android Bluetooth settings."
+            battery = "Battery: unavailable"
+            return
+        }
+        if (client != null) {
+            // Opening the app again refreshes the battery without forcing a new RFCOMM session.
+            if (scope != null) readBattery(scope)
+            return
+        }
+        if (busy) return
+        busy = true
+        status = "Connecting to ${d.name ?: "T310"}…"
+        battery = "Battery: checking…"
+        jobScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    T310Controller(d).also { it.connect() }
+                }
+            }
+            result.onSuccess {
+                client = it
+                deviceLabel = d.name ?: "realme Buds T310"
+                status = "Connected"
+                // Automatic battery read immediately after connection/app launch.
+                readBattery(jobScope)
+            }.onFailure {
+                status = "Connection failed: ${it.message}"
+                battery = "Battery: unavailable"
+            }
+            busy = false
+        }
     }
 
-    override fun onDestroy() { client?.close(); super.onDestroy() }
+    override fun onResume() {
+        super.onResume()
+        if (client != null && Build.VERSION.SDK_INT < 31 ||
+            (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)) {
+            readBattery(kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+        }
+    }
+
+    override fun onDestroy() {
+        client?.close()
+        super.onDestroy()
+    }
 }
