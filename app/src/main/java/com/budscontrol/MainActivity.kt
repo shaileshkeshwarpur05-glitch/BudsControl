@@ -94,9 +94,9 @@ class MainActivity : ComponentActivity() {
 
                         FeatureCard("Noise control", "ANC, Transparency and Off") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("ANC") }
-                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Transparency") }
-                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Off") }
+                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.ANC) "✓ ANC" else "ANC") }
+                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.TRANSPARENCY) "✓ Transparency" else "Transparency") }
+                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.NORMAL) "✓ Off" else "Off") }
                             }
                         }
 
@@ -107,19 +107,19 @@ class MainActivity : ComponentActivity() {
                                     onClick = { send(scope, name) { setEq(i) } },
                                     enabled = connected,
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text(name) }
+                                ) { Text(if (selectedEq == i) "✓ $name" else name) }
                             }
                             HorizontalDivider()
                             FeatureStatusRow("Dynamic Audio", "Protocol integration pending")
-                            FeatureStatusRow("Spatial Audio", "Protocol integration pending")
+                            FeatureStatusRow("Spatial Audio", if (featureStates[0x1B] == true) "On ✓" else "Off")
                             FeatureStatusRow("Volume Enhancer", "Checking Android / firmware support")
-                            FeatureStatusRow("Enhance Voices", "Protocol integration pending")
+                            FeatureStatusRow("Enhance Voices", if (featureStates[0x09] == true) "On ✓" else "Off")
                             FeatureStatusRow("Wind Noise Reduction", "T310 support documented; integration pending")
                         }
 
                         FeatureCard("Other", "Additional T310 controls") {
-                            FeatureStatusRow("Dual-device connection", "Protocol integration pending")
-                            FeatureStatusRow("Game mode", "T310 support documented; integration pending")
+                            FeatureStatusRow("Dual-device connection", if (featureStates[0x11] == true) "On ✓" else "Off")
+                            FeatureStatusRow("Game mode", if (featureStates[0x06] == true) "On ✓" else "Off")
                             FeatureStatusRow("Earbud fit test", "Needs verified fit-test workflow")
                             FeatureStatusRow("Find My Earbuds", "Earbud-speaker locating command integration pending")
                             FeatureStatusRow("Button settings", "Left/right gesture mapping integration pending")
