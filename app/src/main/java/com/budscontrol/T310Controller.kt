@@ -99,7 +99,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     @Synchronized fun readFeatureStates(): Map<Int, Boolean> {
         // T310 model profile: game, voice enhancement, dual connection,
         // spatial audio and bass engine status IDs.
-        val ids = byteArrayOf(0x05, 0x06, 0x08, 0x09, 0x11, 0x1A, 0x1B, 0x1D)
+        val ids = byteArrayOf(0x06, 0x09, 0x11, 0x1A, 0x1B, 0x1D)
         val payload = byteArrayOf(ids.size.toByte()) + ids
         val response = request(T310Protocol.GET_FEATURES, payload).ok()
         check(response.size >= 2) { "Short feature-state response" }
@@ -118,7 +118,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     }
 
     @Synchronized fun setFeature(id: Int, enabled: Boolean): Map<Int, Boolean> {
-        require(id in listOf(0x06, 0x08, 0x09, 0x1A, 0x1D))
+        require(id in listOf(0x06, 0x09, 0x1A, 0x1D))
         request(T310Protocol.SET_FEATURE, byteArrayOf(id.toByte(), if (enabled) 1 else 0)).ok()
         val states = readFeatureStates()
         check(states[id] == enabled) {
@@ -127,24 +127,12 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return states
     }
 
-    @Synchronized fun readSpatialAudio(): Boolean {
-        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
-        val actual = response.getOrNull(1)?.toInt()?.and(255)
-            ?: error("Earbuds returned no Spatial Audio state")
-        return actual != 0
-    }
+    @Synchronized fun readSpatialAudio(): Boolean = readFeatureStates()[0x1B] == true
 
     @Synchronized fun setSpatialAudio(enabled: Boolean): Map<Int, Boolean> {
-        // T310 spatial audio uses the dedicated 0x0422 command, not feature 0x1B.
+        // realme Link uses feature 0x1B for realme models with spatialToggle.
         if (enabled) request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
-        request(T310Protocol.SET_SPATIAL, byteArrayOf(if (enabled) 1 else 0)).ok()
-        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
-        val actual = response.getOrNull(1)?.toInt()?.and(255)
-            ?: error("Earbuds returned no Spatial Audio state")
-        check((actual != 0) == enabled) {
-            "Spatial Audio verification failed: requested ${if (enabled) "On" else "Off"}, earbuds reported mode $actual"
-        }
-        return readFeatureStates() + (0x1B to (actual != 0))
+        return setFeature(0x1B, enabled)
     }
 
     @Synchronized fun setDualDevice(enabled: Boolean): Map<Int, Boolean> {
