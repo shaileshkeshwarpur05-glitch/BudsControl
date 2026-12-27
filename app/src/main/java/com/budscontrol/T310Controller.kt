@@ -173,12 +173,21 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return states
     }
 
-    @Synchronized fun readSpatialAudio(): Boolean = readFeatureStates()[0x1B] == true
+    @Synchronized fun readSpatialMode(): Int {
+        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
+        return response.getOrNull(1)?.toInt()?.and(255)
+            ?: error("Earbuds returned an empty Spatial Audio response")
+    }
 
-    @Synchronized fun setSpatialAudio(enabled: Boolean): Map<Int, Boolean> {
-        // realme Link uses feature 0x1B for realme models with spatialToggle.
+    @Synchronized fun setSpatialAudio(enabled: Boolean): Int {
+        // T310 spatial-by-type path: source 0 = earbuds render; 0x0422 type 0/1.
         if (enabled) request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
-        return setFeature(0x1B, enabled)
+        request(T310Protocol.SET_SPATIAL, byteArrayOf(if (enabled) 1 else 0)).ok()
+        val actual = readSpatialMode()
+        check(actual == if (enabled) 1 else 0) {
+            "Spatial Audio verification failed: requested ${if (enabled) "fixed" else "off"}, earbuds reported type $actual"
+        }
+        return actual
     }
 
     @Synchronized fun setDualDevice(enabled: Boolean): Map<Int, Boolean> {
