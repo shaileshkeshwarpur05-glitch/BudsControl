@@ -52,6 +52,62 @@ class MainActivity : ComponentActivity() {
     private var displayName by mutableStateOf("User")
     private var nameDialogOpen by mutableStateOf(false)
     private var detailPage by mutableStateOf("")
+    private fun fitLabel(value: Int): String = when (value) {
+        1 -> "Good fit"
+        0 -> "Average fit"
+        6 -> "Poor fit"
+        else -> "Unknown ($value)"
+    }
+
+    private fun startFitTest(scope: CoroutineScope) {
+        val c = client ?: return
+        scope.launch {
+            busy = true
+            fitTestRunning = true
+            fitTestResult = null
+            fitTestStatus = "Starting fit test…"
+            val started = withContext(Dispatchers.IO) { runCatching { c.startFitTest() } }
+            if (started.isFailure) {
+                fitTestRunning = false
+                fitTestStatus = "Could not start test: ${started.exceptionOrNull()?.message}"
+                busy = false
+                return@launch
+            }
+            fitTestStatus = "Testing seal… keep both earbuds in place."
+            var result: T310Controller.FitResult? = null
+            repeat(20) {
+                delay(500)
+                val read = withContext(Dispatchers.IO) { runCatching { c.pollFitTest() } }
+                if (read.isFailure) {
+                    fitTestStatus = "Lost connection while waiting for result."
+                    return@repeat
+                }
+                result = read.getOrNull()
+                if (result != null) return@repeat
+            }
+            withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
+            fitTestRunning = false
+            fitTestResult = result
+            fitTestStatus = if (result == null) {
+                "No fit-test result received. T310 may send this result only to realme Link."
+            } else {
+                "Fit test complete."
+            }
+            busy = false
+        }
+    }
+
+    private fun stopFitTest(scope: CoroutineScope) {
+        val c = client ?: return
+        scope.launch {
+            busy = true
+            withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
+            fitTestRunning = false
+            fitTestStatus = "Fit test stopped."
+            busy = false
+        }
+    }
+
     private fun refreshAllSettings(scope: CoroutineScope) {
         scope.launch {
             val c = client ?: return@launch
@@ -100,7 +156,7 @@ class MainActivity : ComponentActivity() {
     private var selectedAncLevel by mutableStateOf("Not synced")
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
-    private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())
+    private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())\n    private var fitTestRunning by mutableStateOf(false)\n    private var fitTestStatus by mutableStateOf("Wear both earbuds securely, then start the test.")\n    private var fitTestResult by mutableStateOf<T310Controller.FitResult?>(null)
 
     private var client: T310Controller? = null
     private var autoConnectPending = false
@@ -178,7 +234,7 @@ class MainActivity : ComponentActivity() {
                         FeatureCard("More features", "Tap to open feature details") {
                             FeatureNavRow("Game Mode", "Low-latency audio for gaming", if (featureStates[0x06] == true) "On" else "Off") { detailPage = "game" }
                             FeatureNavRow("Dual Device", "Connect two devices", if (featureStates[0x11] == true) "On" else "Off") { detailPage = "dual" }
-                            FeatureNavRow("Earbud fit test", "Fit-test workflow not integrated", "Unavailable") { detailPage = "fit" }
+                            FeatureNavRow("Earbud fit test", "Check left and right ear-tip seal", "Open") { detailPage = "fit" }
                             FeatureNavRow("Find My Earbuds", "Locate your earbuds", "Unavailable") { detailPage = "find" }
                             FeatureNavRow("Button settings", "Customize touch controls", "Unavailable") { detailPage = "gestures" }
                         }
@@ -236,6 +292,38 @@ class MainActivity : ComponentActivity() {
                                     "spatial" -> {
                                         Text("3D audio is rendered by the earbuds. The app selects the earbud audio source before switching the spatial feature.")
                                         FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, connected && !busy) { setSpatialAudio(scope, it) }
+                                    }
+                                    "fit" -> {
+                                        Text("The earbuds play their own fit-check tone. Keep both earbuds in your ears and stay still while the test runs.")
+                                        Text("Results are reported separately for the left and right earbuds.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (fitTestRunning) {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            Text(fitTestStatus)
+                                            OutlinedButton(
+                                                onClick = { stopFitTest(scope) },
+                                                enabled = connected && !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Stop test") }
+                                        } else {
+                                            fitTestResult?.let { result ->
+                                                val left = fitLabel(result.left)
+                                                val right = fitLabel(result.right)
+                                                ElevatedCard(Modifier.fillMaxWidth()) {
+                                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text("Left earbud: $left", style = MaterialTheme.typography.titleMedium)
+                                                        Text("Right earbud: $right", style = MaterialTheme.typography.titleMedium)
+                                                        Text(if (result.left == 1 && result.right == 1) "Both earbuds have a good seal." else "Try adjusting the earbuds or changing the ear-tip size, then test again.")
+                                                    }
+                                                }
+                                            }
+                                            Text(fitTestStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Button(
+                                                onClick = { startFitTest(scope) },
+                                                enabled = connected && !busy,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text(if (fitTestResult == null) "Start fit test" else "Test again") }
+                                        }
+                                        Text("Note: T310 fit-test results may be delivered only through the realme Link notification channel. If no result arrives here, the app will report a timeout rather than inventing a pass/fail result.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                     }
                                     "dual" -> {
                                         Text("Connect two source devices to the earbuds. Device actions below use the T310 device manager protocol.")
