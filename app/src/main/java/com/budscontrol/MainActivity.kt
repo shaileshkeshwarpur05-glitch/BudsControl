@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var selectedAncLevel by mutableStateOf("Not synced")
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
+    private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())
 
     private var client: T310Controller? = null
     private var autoConnectPending = false
@@ -214,14 +215,26 @@ class MainActivity : ComponentActivity() {
                                         FeatureSwitchRow("Game Mode", featureStates[0x06] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x06, it, "Game Mode") }
                                     }
                                     "spatial" -> {
-                                        Text("Spatial Audio on T310 needs the earbud spatial toggle and the 3D-audio source selection. The source command is documented, but must be validated against your firmware before enabling a control that could leave the audio mode inconsistent.")
-                                        FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, false) { }
-                                        Text("Protocol integration is not yet hardware-verified.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("3D audio is rendered by the earbuds. The app selects the earbud audio source before switching the spatial feature.")
+                                        FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, connected && !busy) { setSpatialAudio(scope, it) }
                                     }
                                     "dual" -> {
-                                        Text("Dual Device uses feature 0x11, a device list from 0x0112, and phone-state follow-up. Device actions depend on the model's supported manager command.")
-                                        FeatureSwitchRow("Dual Device", featureStates[0x11] == true, false) { }
-                                        Text("Device list, connect/disconnect and forget actions are not enabled until the T310 response format and supported action path are validated.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Connect two source devices to the earbuds. Device actions below use the T310 device manager protocol.")
+                                        FeatureSwitchRow("Dual Device", featureStates[0x11] == true, connected && !busy) { setDualDevice(scope, it) }
+                                        OutlinedButton(onClick = { refreshDualDevices(scope) }, enabled = connected && !busy, modifier = Modifier.fillMaxWidth()) { Text("Refresh device list") }
+                                        if (dualDevices.isEmpty()) Text("No paired-device entries received yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        dualDevices.forEach { item ->
+                                            ElevatedCard(Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(item.name, style = MaterialTheme.typography.titleMedium)
+                                                    Text(item.mac + if (item.connected) " • Connected" else " • Not connected", style = MaterialTheme.typography.bodySmall)
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        OutlinedButton(onClick = { deviceAction(scope, item.mac, if (item.connected) 0 else 1) }, enabled = connected && !busy) { Text(if (item.connected) "Disconnect" else "Connect") }
+                                                        TextButton(onClick = { deviceAction(scope, item.mac, 2) }, enabled = connected && !busy) { Text("Forget") }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     "settings" -> {
                                         Text("Personalize the name shown on the home screen.")
@@ -285,6 +298,53 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(8.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
+        }
+    }
+
+    private fun setSpatialAudio(scope: CoroutineScope, enabled: Boolean) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = "Updating Spatial Audio…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.setSpatialAudio(enabled) } }
+            result.onSuccess { featureStates = it; status = "Spatial Audio " + if (enabled) "enabled" else "disabled" }
+                .onFailure { status = "Spatial Audio update failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private fun setDualDevice(scope: CoroutineScope, enabled: Boolean) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = "Updating Dual Device…"
+            val result = withContext(Dispatchers.IO) { runCatching { val states = c.setDualDevice(enabled); states to c.readLinkedDevices() } }
+            result.onSuccess { featureStates = it.first; dualDevices = it.second; status = "Dual Device " + if (enabled) "enabled" else "disabled" }
+                .onFailure { status = "Dual Device update failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private fun refreshDualDevices(scope: CoroutineScope) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            val result = withContext(Dispatchers.IO) { runCatching { c.readLinkedDevices() } }
+            result.onSuccess { dualDevices = it; status = "Device list refreshed" }
+                .onFailure { status = "Device list failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private fun deviceAction(scope: CoroutineScope, mac: String, action: Int) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = when (action) { 0 -> "Disconnecting device…"; 1 -> "Connecting device…"; else -> "Forgetting device…" }
+            val result = withContext(Dispatchers.IO) { runCatching { c.actOnLinkedDevice(mac, action) } }
+            result.onSuccess { dualDevices = it; status = "Device list updated" }
+                .onFailure { status = "Device action failed: " + it.message }
+            busy = false
         }
     }
 
