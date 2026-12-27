@@ -94,9 +94,9 @@ class MainActivity : ComponentActivity() {
 
                         FeatureCard("Noise control", "ANC, Transparency and Off") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.ANC) "✓ ANC" else "ANC") }
-                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.TRANSPARENCY) "✓ Transparency" else "Transparency") }
-                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.NORMAL) "✓ Off" else "Off") }
+                                Button(onClick = { applyNoiseMode(scope, T310Protocol.ANC) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.ANC) "✓ ANC" else "ANC") }
+                                Button(onClick = { applyNoiseMode(scope, T310Protocol.TRANSPARENCY) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.TRANSPARENCY) "✓ Transparency" else "Transparency") }
+                                OutlinedButton(onClick = { applyNoiseMode(scope, T310Protocol.NORMAL) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.NORMAL) "✓ Off" else "Off") }
                             }
                             if (selectedNoise == T310Protocol.TRANSPARENCY) {
                                 HorizontalDivider()
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                             Text("EQ presets", style = MaterialTheme.typography.titleSmall)
                             listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").forEachIndexed { i, name ->
                                 OutlinedButton(
-                                    onClick = { send(scope, name) { setEq(i) } },
+                                    onClick = { applyEq(scope, i, name) },
                                     enabled = connected,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text(if (selectedEq == i) "✓ $name" else name) }
@@ -164,6 +164,55 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    private fun applyNoiseMode(scope: CoroutineScope, mode: Int) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = "Changing noise control…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.setNoise(mode) } }
+            result.onSuccess {
+                selectedNoise = mode
+                status = "Earbuds confirmed: " + it
+                if (mode == T310Protocol.TRANSPARENCY) {
+                    val read = withContext(Dispatchers.IO) { runCatching { c.readFeatureStates() } }
+                    read.onSuccess { featureStates = it }
+                        .onFailure { status = "Transparency selected; option read failed: " + it.message }
+                }
+            }.onFailure { status = "Noise-control change failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private fun applyEq(scope: CoroutineScope, id: Int, label: String) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            val result = withContext(Dispatchers.IO) { runCatching { c.setEq(id); c.readCurrentEq() } }
+            result.onSuccess { selectedEq = it; status = label + " selected" }
+                .onFailure { status = "EQ change failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private fun toggleTransparencyFeature(scope: CoroutineScope, id: Int, enabled: Boolean, label: String) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            val result = withContext(Dispatchers.IO) { runCatching { c.setFeature(id, enabled) } }
+            result.onSuccess { featureStates = it; status = label + if (enabled) " enabled" else " disabled" }
+                .onFailure { status = label + " update failed: " + it.message }
+            busy = false
+        }
+    }
+
+    @Composable
+    private fun FeatureSwitchRow(title: String, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         }
     }
 
