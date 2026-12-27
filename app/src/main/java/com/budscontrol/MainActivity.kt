@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
                     "Stop command accepted."
                 }
             }.onFailure {
-                findEarbudsStatus = "Could not ${if (ringing) "start" else "stop"} sound: ${it.message}"
+                reportOperationFailure(c, "Find My Earbuds failed: ${it.message}")
+                findEarbudsStatus = status
             }
             busy = false
         }
@@ -111,7 +112,8 @@ class MainActivity : ComponentActivity() {
                 result = read.getOrNull()
                 if (result != null) break
             }
-            withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
+            val stopped = withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
+            stopped.onFailure { reportOperationFailure(c, "Could not stop fit test: ${it.message}") }
             fitTestRunning = false
             fitTestResult = result
             fitTestStatus = if (fitTestStopRequested) {
@@ -817,8 +819,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (client != null && Build.VERSION.SDK_INT < 31 ||
-            (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)) {
+        if (client?.isConnected() == true &&
+            (Build.VERSION.SDK_INT < 31 ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)) {
             refreshAllSettings(kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
         }
     }
