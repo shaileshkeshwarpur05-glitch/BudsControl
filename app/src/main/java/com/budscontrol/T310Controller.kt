@@ -14,6 +14,8 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     data class FitResult(val left: Int, val right: Int)
     data class GestureBinding(val dev: Int, val button: Int, val act: Int, val func: Int)
 
+    fun isConnected(): Boolean = socket?.isConnected == true
+
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
         val s = device.createRfcommSocketToServiceRecord(uuid)
