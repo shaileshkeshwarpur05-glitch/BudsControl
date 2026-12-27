@@ -213,6 +213,10 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         }
     }
 
+    @Synchronized fun setFindMyEarbuds(ringing: Boolean) {
+        request(T310Protocol.FIND_MY_EARBUDS, byteArrayOf(if (ringing) 1 else 0)).ok()
+    }
+
     @Synchronized fun startFitTest() {
         pendingFitResult = null
         request(0x0405, byteArrayOf(1)).ok()
