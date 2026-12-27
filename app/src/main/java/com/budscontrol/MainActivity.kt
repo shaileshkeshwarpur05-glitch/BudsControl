@@ -304,12 +304,22 @@ class MainActivity : ComponentActivity() {
 
     private fun setSpatialAudio(scope: CoroutineScope, enabled: Boolean) {
         scope.launch {
-            val c = client ?: return@launch
+            val c = client ?: run { status = "Connect earbuds first."; return@launch }
             busy = true
             status = "Updating Spatial Audio…"
             val result = withContext(Dispatchers.IO) { runCatching { c.setSpatialAudio(enabled) } }
-            result.onSuccess { featureStates = it; status = "Spatial Audio " + if (enabled) "enabled" else "disabled" }
-                .onFailure { status = "Spatial Audio update failed: " + it.message }
+            result.onSuccess {
+                featureStates = it
+                status = "Spatial Audio " + if (enabled) "enabled" else "disabled"
+            }.onFailure {
+                // T310Controller closes its RFCOMM socket after a failed command.
+                // Clear the stale client too, otherwise Reconnect only tries to reuse it.
+                c.close()
+                if (client === c) client = null
+                connected = false
+                battery = "Battery: unavailable"
+                status = "Spatial Audio update failed: ${it.message}. Reconnect to continue."
+            }
             busy = false
         }
     }
