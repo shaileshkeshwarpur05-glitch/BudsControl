@@ -98,6 +98,12 @@ class MainActivity : ComponentActivity() {
                                 Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.TRANSPARENCY) "✓ Transparency" else "Transparency") }
                                 OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.NORMAL) "✓ Off" else "Off") }
                             }
+                            if (selectedNoise == T310Protocol.TRANSPARENCY) {
+                                HorizontalDivider()
+                                Text("Transparency settings", style = MaterialTheme.typography.titleMedium)
+                                FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") }
+                                FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
+                            }
                         }
 
                         FeatureCard("Sound effects", "EQ and audio enhancements") {
