@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private var battery by mutableStateOf("Battery: checking…")
     private var busy by mutableStateOf(false)
     private var connected by mutableStateOf(false)
-    private var displayName by mutableStateOf(getPreferences(MODE_PRIVATE).getString("display_name", "User") ?: "User")
+    private var displayName by mutableStateOf("User")
     private var nameDialogOpen by mutableStateOf(false)
     private var detailPage by mutableStateOf("")
     private fun refreshAllSettings(scope: CoroutineScope) {
@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        displayName = getPreferences(MODE_PRIVATE).getString("display_name", "User") ?: "User"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF2196F3),
