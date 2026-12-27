@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private var deviceLabel by mutableStateOf("No device connected")
     private var battery by mutableStateOf("Battery: checking…")
     private var busy by mutableStateOf(false)
+    private var connected by mutableStateOf(false)
     private var client: T310Controller? = null
     private var autoConnectPending = false
 
@@ -63,16 +64,16 @@ class MainActivity : ComponentActivity() {
                                 Text(battery, style = MaterialTheme.typography.titleMedium)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { connectPairedDevice(scope) }, enabled = !busy) { Text("Reconnect") }
-                                    OutlinedButton(onClick = { readBattery(scope) }, enabled = client != null && !busy) { Text("Refresh battery") }
+                                    OutlinedButton(onClick = { readBattery(scope) }, enabled = connected) { Text("Refresh battery") }
                                 }
                             }
                         }
 
                         FeatureCard("Noise control", "ANC, Transparency and Off") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("ANC") }
-                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("Transparency") }
-                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = client != null && !busy, modifier = Modifier.weight(1f)) { Text("Off") }
+                                Button(onClick = { send(scope, "ANC") { setNoise(T310Protocol.ANC) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("ANC") }
+                                Button(onClick = { send(scope, "Transparency") { setNoise(T310Protocol.TRANSPARENCY) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Transparency") }
+                                OutlinedButton(onClick = { send(scope, "Off") { setNoise(T310Protocol.NORMAL) } }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Off") }
                             }
                         }
 
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
                             listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").forEachIndexed { i, name ->
                                 OutlinedButton(
                                     onClick = { send(scope, name) { setEq(i) } },
-                                    enabled = client != null && !busy,
+                                    enabled = connected,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text(name) }
                             }
@@ -120,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun FeatureCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-        ElevatedCard(Modifier.fillMaxWidth()) {
+        ElevatedCard(Modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF101010))) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -148,6 +149,7 @@ class MainActivity : ComponentActivity() {
             }.onFailure {
                 client?.close()
                 client = null
+                connected = false
                 battery = "Battery: unavailable"
                 status = "Connection lost: ${it.message}. Reconnect to continue."
             }
@@ -208,11 +210,13 @@ class MainActivity : ComponentActivity() {
             }
             result.onSuccess {
                 client = it
+                connected = true
                 deviceLabel = d.name ?: "realme Buds T310"
                 status = "Connected"
                 // Automatic battery read immediately after connection/app launch.
                 readBattery(jobScope)
             }.onFailure {
+                connected = false
                 status = "Connection failed: ${it.message}"
                 battery = "Battery: unavailable"
             }
