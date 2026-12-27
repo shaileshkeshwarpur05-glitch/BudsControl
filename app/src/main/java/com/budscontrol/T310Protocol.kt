@@ -27,26 +27,50 @@ internal object T310Protocol {
         }.toByteArray()
     }
 
-    fun response(input: InputStream, command: Int): ByteArray {
+    private fun readByte(input: InputStream): Int {
+        val value = input.read()
+        check(value >= 0) { "Bluetooth disconnected while reading response" }
+        return value
+    }
+
+    private fun readFrame(input: InputStream): Pair<Int, ByteArray> {
         var b: Int
-        do { b = input.read(); check(b >= 0) { "Bluetooth disconnected" } } while (b != 0xAA)
-        var length = 0; var shift = 0
+        do { b = readByte(input) } while (b != 0xAA)
+
+        var length = 0
+        var shift = 0
         while (true) {
-            b = input.read(); check(b >= 0) { "Bluetooth disconnected" }
+            b = readByte(input)
             length = length or ((b and 127) shl shift)
             if (b and 128 == 0) break
-            shift += 7; require(shift < 28) { "Invalid frame length" }
+            shift += 7
+            require(shift < 28) { "Invalid frame length varint" }
         }
-        require(length in 7..4096) { "Invalid response length" }
-        val data = ByteArray(length); var off = 0
-        while (off < length) {
-            val count = input.read(data, off, length-off)
-            check(count > 0) { "Incomplete Bluetooth response" }; off += count
+        require(length in 7..4096) { "Invalid response frame length: $length" }
+
+        val body = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val count = input.read(body, offset, length - offset)
+            check(count > 0) { "Bluetooth disconnected during response frame" }
+            offset += count
         }
-        val cmd = (data[2].toInt() and 255) or ((data[3].toInt() and 255) shl 8)
-        check(cmd == (command or RESPONSE)) { "Unexpected response command" }
-        val size = (data[5].toInt() and 255) or ((data[6].toInt() and 255) shl 8)
-        require(size <= data.size - 7) { "Invalid payload size" }
-        return data.copyOfRange(7, 7 + size)
+
+        val packetOffset = if ((body[0].toInt() and 0x03) != 0) 3 else 2
+        require(body.size >= packetOffset + 5) { "Response packet is too short" }
+        val command = (body[packetOffset].toInt() and 255) or
+            ((body[packetOffset + 1].toInt() and 255) shl 8)
+        val payloadSize = (body[packetOffset + 3].toInt() and 255) or
+            ((body[packetOffset + 4].toInt() and 255) shl 8)
+        require(payloadSize <= body.size - packetOffset - 5) { "Invalid response payload length" }
+        return command to body.copyOfRange(packetOffset + 5, packetOffset + 5 + payloadSize)
+    }
+
+    fun response(input: InputStream, command: Int): ByteArray {
+        repeat(16) {
+            val (receivedCommand, payload) = readFrame(input)
+            if (receivedCommand == (command or RESPONSE)) return payload
+        }
+        error("No matching response for command 0x%04X".format(command))
     }
 }
