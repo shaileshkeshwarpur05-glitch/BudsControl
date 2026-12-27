@@ -9,6 +9,8 @@ internal object T310Protocol {
     const val GET_NOISE = 0x010C
     const val GET_EQ = 0x010F
     const val GET_FEATURES = 0x010D
+    const val GET_GESTURES = 0x0108
+    const val SET_GESTURES = 0x0401
     const val SET_FEATURE = 0x0403
     const val SET_NOISE = 0x0404
     const val SET_EQ = 0x0406
