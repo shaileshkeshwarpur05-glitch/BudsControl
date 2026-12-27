@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             busy = true
             status = "Reading ANC, EQ, game mode and feature settings…"
             val result = withContext(Dispatchers.IO) {
-                runCatching { Triple(c.getNoise(), c.readCurrentEq(), c.readFeatureStates()) to c.readBattery() }
+                runCatching { Triple(Triple(c.getNoise(), c.readCurrentEq(), c.readFeatureStates()), c.readBattery(), c.readSpatialAudio()) }
             }
             result.onSuccess {
                 val reportedNoise = it.first.first
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                     else -> selectedAncLevel
                 }
                 selectedEq = it.first.second
-                featureStates = it.first.third
+                featureStates = it.first.third + (0x1B to it.third)
                 battery = it.second
                 status = "Connected • Earbud settings synced"
             }.onFailure { status = "Settings read failed: " + it.message }
