@@ -16,6 +16,7 @@ internal object T310Protocol {
     const val SET_PHONE_STATE = 0x0413
     const val GET_DUAL_DEVICES = 0x0112
     const val SET_DEVICE_ACTION = 0x040B
+    const val FIND_MY_EARBUDS = 0x0400
     const val RESPONSE = 0x8000
     const val NORMAL = 1
     const val TRANSPARENCY = 2
