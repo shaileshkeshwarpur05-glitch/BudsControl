@@ -53,7 +53,14 @@ class MainActivity : ComponentActivity() {
                 runCatching { Triple(c.getNoise(), c.readCurrentEq(), c.readFeatureStates()) to c.readBattery() }
             }
             result.onSuccess {
-                selectedNoise = it.first.first
+                val reportedNoise = it.first.first
+                selectedNoise = if (reportedNoise == 0x04 || reportedNoise == 0x08 || reportedNoise == 0x10) T310Protocol.ANC else reportedNoise
+                selectedAncLevel = when (reportedNoise) {
+                    0x04 -> "Mild"
+                    0x08 -> "Max"
+                    0x10 -> "Moderate"
+                    else -> selectedAncLevel
+                }
                 selectedEq = it.first.second
                 featureStates = it.first.third
                 battery = it.second
@@ -235,6 +242,7 @@ class MainActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) { runCatching { c.setNoise(mode) } }
             result.onSuccess {
                 selectedNoise = mode
+                if (mode == T310Protocol.ANC) selectedAncLevel = "Max"
                 status = "Earbuds confirmed: " + it
                 if (mode == T310Protocol.TRANSPARENCY) {
                     val read = withContext(Dispatchers.IO) { runCatching { c.readFeatureStates() } }
