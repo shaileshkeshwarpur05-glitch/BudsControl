@@ -53,6 +53,27 @@ class MainActivity : ComponentActivity() {
     private var displayName by mutableStateOf("User")
     private var nameDialogOpen by mutableStateOf(false)
     private var detailPage by mutableStateOf("")
+    private fun setFindEarbuds(scope: CoroutineScope, ringing: Boolean) {
+        val c = client ?: return
+        scope.launch {
+            busy = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching { c.setFindMyEarbuds(ringing) }
+            }
+            result.onSuccess {
+                findEarbudsRinging = ringing
+                findEarbudsStatus = if (ringing) {
+                    "Command accepted. Listen for the locating sound."
+                } else {
+                    "Stop command accepted."
+                }
+            }.onFailure {
+                findEarbudsStatus = "Could not ${if (ringing) "start" else "stop"} sound: ${it.message}"
+            }
+            busy = false
+        }
+    }
+
     private fun fitLabel(value: Int): String = when (value) {
         1 -> "Good fit"
         0 -> "Average fit"
@@ -161,6 +182,8 @@ class MainActivity : ComponentActivity() {
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
     private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())
+    private var findEarbudsRinging by mutableStateOf(false)
+    private var findEarbudsStatus by mutableStateOf("Use this to make the earbuds play a locating sound.")
     private var fitTestRunning by mutableStateOf(false)
     private var fitTestStopRequested = false
     private var fitTestStatus by mutableStateOf("Wear both earbuds securely, then start the test.")
@@ -243,7 +266,7 @@ class MainActivity : ComponentActivity() {
                             FeatureNavRow("Game Mode", "Low-latency audio for gaming", if (featureStates[0x06] == true) "On" else "Off") { detailPage = "game" }
                             FeatureNavRow("Dual Device", "Connect two devices", if (featureStates[0x11] == true) "On" else "Off") { detailPage = "dual" }
                             FeatureNavRow("Earbud fit test", "Check left and right ear-tip seal", "Open") { detailPage = "fit" }
-                            FeatureNavRow("Find My Earbuds", "Locate your earbuds", "Unavailable") { detailPage = "find" }
+                            FeatureNavRow("Find My Earbuds", "Play a locating sound from the earbuds", "Open") { detailPage = "find" }
                             FeatureNavRow("Button settings", "Customize touch controls", "Unavailable") { detailPage = "gestures" }
                         }
 
@@ -300,6 +323,27 @@ class MainActivity : ComponentActivity() {
                                     "spatial" -> {
                                         Text("3D audio is rendered by the earbuds. The app selects the earbud audio source before switching the spatial feature.")
                                         FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, connected && !busy) { setSpatialAudio(scope, it) }
+                                    }
+                                    "find" -> {
+                                        Text("Make your realme Buds T310 play a sound so you can locate them nearby.")
+                                        Text("Keep Bluetooth connected. The locating sound is played by the earbuds; this is not a map or last-known-location tracker.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        ElevatedCard(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(if (findEarbudsRinging) "Locating sound is ON" else "Locating sound is OFF", style = MaterialTheme.typography.titleMedium)
+                                                Text(findEarbudsStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { setFindEarbuds(scope, true) },
+                                            enabled = connected && !busy && !findEarbudsRinging,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Ring my earbuds") }
+                                        OutlinedButton(
+                                            onClick = { setFindEarbuds(scope, false) },
+                                            enabled = connected && !busy && findEarbudsRinging,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Stop sound") }
+                                        Text("The protocol command controls both earbuds together. If one earbud is inside the closed case or out of Bluetooth range, it may not make a sound.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     "fit" -> {
                                         Text("The earbuds play their own fit-check tone. Keep both earbuds in your ears and stay still while the test runs.")
