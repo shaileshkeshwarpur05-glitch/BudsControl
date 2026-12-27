@@ -8,7 +8,10 @@ import java.util.UUID
 internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     private val uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private var socket: BluetoothSocket? = null
-    private var sequence = 0\n    @Volatile private var pendingFitResult: FitResult? = null\n\n    data class FitResult(val left: Int, val right: Int)
+    private var sequence = 0
+    @Volatile private var pendingFitResult: FitResult? = null
+
+    data class FitResult(val left: Int, val right: Int)
 
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
@@ -28,7 +31,21 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return try {
             s.outputStream.write(T310Protocol.frame(cmd, sequence++ and 255, payload))
             s.outputStream.flush()
-            T310Protocol.response(s.inputStream, cmd) { pushedCommand, pushedPayload ->\n                if (pushedCommand == 0x0204 && pushedPayload.size >= 5 && (pushedPayload[0].toInt() and 255) == 0x04) {\n                    var left: Int? = null\n                    var right: Int? = null\n                    var i = 1\n                    while (i + 1 < pushedPayload.size) {\n                        when (pushedPayload[i].toInt() and 255) {\n                            1 -> left = pushedPayload[i + 1].toInt() and 255\n                            2 -> right = pushedPayload[i + 1].toInt() and 255\n                        }\n                        i += 2\n                    }\n                    if (left != null && right != null) pendingFitResult = FitResult(left, right)\n                }\n            }
+            T310Protocol.response(s.inputStream, cmd) { pushedCommand, pushedPayload ->
+                if (pushedCommand == 0x0204 && pushedPayload.size >= 5 && (pushedPayload[0].toInt() and 255) == 0x04) {
+                    var left: Int? = null
+                    var right: Int? = null
+                    var i = 1
+                    while (i + 1 < pushedPayload.size) {
+                        when (pushedPayload[i].toInt() and 255) {
+                            1 -> left = pushedPayload[i + 1].toInt() and 255
+                            2 -> right = pushedPayload[i + 1].toInt() and 255
+                        }
+                        i += 2
+                    }
+                    if (left != null && right != null) pendingFitResult = FitResult(left, right)
+                }
+            }
         } catch (t: Throwable) {
             closeQuietly()
             throw IllegalStateException(
