@@ -128,26 +128,26 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     }
 
     @Synchronized fun setSpatialAudio(enabled: Boolean): Map<Int, Boolean> {
-        if (enabled) {
-            request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
-            request(T310Protocol.SET_FEATURE, byteArrayOf(0x1B, 1)).ok()
-        } else {
-            request(T310Protocol.SET_FEATURE, byteArrayOf(0x1B, 0)).ok()
+        // T310 spatial audio uses the dedicated 0x0422 command, not feature 0x1B.
+        if (enabled) request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
+        request(T310Protocol.SET_SPATIAL, byteArrayOf(if (enabled) 1 else 0)).ok()
+        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
+        val actual = response.getOrNull(1)?.toInt()?.and(255)
+            ?: error("Earbuds returned no Spatial Audio state")
+        check((actual != 0) == enabled) {
+            "Spatial Audio verification failed: requested ${if (enabled) "On" else "Off"}, earbuds reported mode $actual"
         }
-        val states = readFeatureStates()
-        check(states[0x1B] == enabled) {
-            "Spatial Audio verification failed: requested $enabled, earbuds reported ${states[0x1B]}"
-        }
-        return states
+        return readFeatureStates() + (0x1B to (actual != 0))
     }
 
     @Synchronized fun setDualDevice(enabled: Boolean): Map<Int, Boolean> {
         request(T310Protocol.SET_FEATURE, byteArrayOf(0x11, if (enabled) 1 else 0)).ok()
+        Thread.sleep(250)
         val states = readFeatureStates()
         check(states[0x11] == enabled) {
             "Dual Device verification failed: requested $enabled, earbuds reported ${states[0x11]}"
         }
-        // Phone auto-switch state follows the dual toggle: 08 00 01 after off, 08 00 00 after on.
+        Thread.sleep(250)
         request(T310Protocol.SET_PHONE_STATE, byteArrayOf(0x08, 0x00, if (enabled) 0 else 1)).ok()
         return states
     }
@@ -155,24 +155,23 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     data class LinkedDevice(val mac: String, val name: String, val connected: Boolean)
 
     @Synchronized fun readLinkedDevices(): List<LinkedDevice> {
+        // 0x8112: <count><reversed MAC:6><state><flags><nameLength><UTF-8 name>...
         val p = request(T310Protocol.GET_DUAL_DEVICES, byteArrayOf()).ok()
-        require(p.size >= 2) { "Short dual-device list response" }
-        val count = p[1].toInt() and 255
-        var i = 2
+        require(p.isNotEmpty()) { "Short dual-device list response" }
+        val count = p[0].toInt() and 255
+        var i = 1
         val devices = mutableListOf<LinkedDevice>()
         repeat(count) {
-            require(i + 8 <= p.size) { "Malformed dual-device entry" }
+            require(i + 9 <= p.size) { "Malformed dual-device entry header" }
             val macBytes = p.copyOfRange(i, i + 6).reversedArray()
-            i += 6
-            val entryLength = p[i++].toInt() and 255
-            require(entryLength >= 3 && i + entryLength <= p.size) { "Malformed dual-device entry length" }
-            val state = p[i].toInt() and 255
-            val nameLength = p[i + 2].toInt() and 255
-            require(nameLength <= entryLength - 3) { "Malformed dual-device name" }
-            val name = String(p, i + 3, nameLength, Charsets.UTF_8)
+            val state = p[i + 6].toInt() and 255
+            val nameLength = p[i + 8].toInt() and 255
+            require(i + 9 + nameLength <= p.size) { "Malformed dual-device name length" }
+            val rawName = String(p, i + 9, nameLength, Charsets.UTF_8).trim()
             val mac = macBytes.joinToString(":") { b -> "%02X".format(b.toInt() and 255) }
-            devices += LinkedDevice(mac, name.ifBlank { "Unknown device" }, state == 2)
-            i += entryLength
+            val name = rawName.ifBlank { "Device ${mac.takeLast(5)}" }
+            devices += LinkedDevice(mac, name, state == 2)
+            i += 9 + nameLength
         }
         return devices
     }
