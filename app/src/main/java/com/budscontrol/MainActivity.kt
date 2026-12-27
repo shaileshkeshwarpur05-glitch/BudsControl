@@ -133,6 +133,57 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshGestures(scope: CoroutineScope) {
+        scope.launch {
+            val c = client ?: run { gestureStatus = "Connect earbuds first."; return@launch }
+            busy = true
+            gestureStatus = "Reading touch assignments…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.readGestureTable() } }
+            result.onSuccess { gestureBindings = it; gestureStatus = "Touch assignments synced from the earbuds." }
+                .onFailure { gestureStatus = "Could not read touch assignments: ${it.message}" }
+            busy = false
+        }
+    }
+
+    private fun updateGesture(scope: CoroutineScope, dev: Int, act: Int, func: Int) {
+        scope.launch {
+            val c = client ?: run { gestureStatus = "Connect earbuds first."; return@launch }
+            busy = true
+            gestureStatus = "Updating touch assignment…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.setGestureFunction(dev, act, func) } }
+            result.onSuccess { gestureBindings = it; gestureStatus = "Assignment saved and read back from the earbuds." }
+                .onFailure { gestureStatus = "Update failed: ${it.message}" }
+            busy = false
+        }
+    }
+
+    private fun gestureFunctionLabel(func: Int): String = when (func) {
+        0 -> "Off"; 1 -> "Play / pause"; 3 -> "Voice assistant"; 5 -> "Previous track"
+        6 -> "Next track"; 11 -> "Volume up"; 12 -> "Volume down"; 17 -> "Game Mode"
+        else -> "Unknown (0x%02X)".format(func)
+    }
+
+    @Composable
+    private fun GesturePicker(title: String, current: Int, options: List<Int>, enabled: Boolean, onSelect: (Int) -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Box {
+                OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(gestureFunctionLabel(current)); Text("▾")
+                    }
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    options.forEach { option ->
+                        DropdownMenuItem(text = { Text(gestureFunctionLabel(option)) },
+                            onClick = { expanded = false; if (option != current) onSelect(option) })
+                    }
+                }
+            }
+        }
+    }
+
     private fun refreshAllSettings(scope: CoroutineScope) {
         scope.launch {
             val c = client ?: return@launch
@@ -188,6 +239,8 @@ class MainActivity : ComponentActivity() {
     private var fitTestStopRequested = false
     private var fitTestStatus by mutableStateOf("Wear both earbuds securely, then start the test.")
     private var fitTestResult by mutableStateOf<T310Controller.FitResult?>(null)
+    private var gestureBindings by mutableStateOf<List<T310Controller.GestureBinding>>(emptyList())
+    private var gestureStatus by mutableStateOf("Read the current touch assignments from the earbuds.")
 
     private var client: T310Controller? = null
     private var autoConnectPending = false
@@ -267,7 +320,7 @@ class MainActivity : ComponentActivity() {
                             FeatureNavRow("Dual Device", "Connect two devices", if (featureStates[0x11] == true) "On" else "Off") { detailPage = "dual" }
                             FeatureNavRow("Earbud fit test", "Check left and right ear-tip seal", "Open") { detailPage = "fit" }
                             FeatureNavRow("Find My Earbuds", "Play a locating sound from the earbuds", "Open") { detailPage = "find" }
-                            FeatureNavRow("Button settings", "Customize touch controls", "Unavailable") { detailPage = "gestures" }
+                            FeatureNavRow("Button settings", "Customize double-tap and triple-tap actions", "Open") { detailPage = "gestures"; refreshGestures(scope) }
                         }
 
                         Text(
@@ -301,6 +354,7 @@ class MainActivity : ComponentActivity() {
                                             "game" -> "Game Mode"
                                             "spatial" -> "Spatial Audio"
                                             "dual" -> "Dual Device"
+                                            "gestures" -> "Button settings"
                                             "settings" -> "Settings"
                                             else -> "Feature information"
                                         },
@@ -376,6 +430,30 @@ class MainActivity : ComponentActivity() {
                                             ) { Text(if (fitTestResult == null) "Start fit test" else "Test again") }
                                         }
                                         Text("Note: T310 fit-test results may be delivered only through the realme Link notification channel. If no result arrives here, the app will report a timeout rather than inventing a pass/fail result.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    "gestures" -> {
+                                        Text("Customize the left and right earbuds separately. Each change writes the existing gesture table, then reads it back.")
+                                        Text(gestureStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        OutlinedButton(onClick = { refreshGestures(scope) }, enabled = connected && !busy, modifier = Modifier.fillMaxWidth()) { Text("Refresh touch assignments") }
+                                        val doubleOptions = listOf(0, 1, 3, 6)
+                                        val tripleOptions = listOf(0, 3, 5, 6, 11, 12, 17)
+                                        listOf(1 to "Left earbud", 2 to "Right earbud").forEach { (dev, side) ->
+                                            ElevatedCard(Modifier.fillMaxWidth()) {
+                                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    Text(side, style = MaterialTheme.typography.titleLarge)
+                                                    val double = gestureBindings.firstOrNull { it.dev == dev && it.button == 1 && it.act == 2 }?.func ?: 0
+                                                    val triple = gestureBindings.firstOrNull { it.dev == dev && it.button == 1 && it.act == 3 }?.func ?: 0
+                                                    GesturePicker("Double tap", double, doubleOptions, connected && !busy) { updateGesture(scope, dev, 2, it) }
+                                                    GesturePicker("Triple tap", triple, tripleOptions, connected && !busy) { updateGesture(scope, dev, 3, it) }
+                                                }
+                                            }
+                                        }
+                                        ElevatedCard(Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Press and hold", style = MaterialTheme.typography.titleMedium)
+                                                Text("T310's long-press noise-control cycle is kept unchanged. Only documented customizable gestures are exposed here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                     "dual" -> {
                                         Text("Connect two source devices to the earbuds. Device actions below use the T310 device manager protocol.")
