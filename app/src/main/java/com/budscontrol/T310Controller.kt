@@ -46,9 +46,25 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return this
     }
 
-    @Synchronized fun setNoise(mode: Int) {
+    @Synchronized fun getNoise(): Int {
+        val response = request(T310Protocol.GET_NOISE, byteArrayOf(1, 1)).ok()
+        return (response.getOrNull(3) ?: response.lastOrNull()
+            ?: error("Earbuds returned an empty noise-mode response")).toInt() and 255
+    }
+
+    @Synchronized fun setNoise(mode: Int): String {
         require(mode in listOf(1, 2, 8))
         request(T310Protocol.SET_NOISE, byteArrayOf(1, 1, mode.toByte())).ok()
+        val actual = getNoise()
+        check(actual == mode) {
+            "Mode verification failed: requested $mode, earbuds reported $actual"
+        }
+        return when (actual) {
+            T310Protocol.NORMAL -> "Off"
+            T310Protocol.TRANSPARENCY -> "Transparency"
+            T310Protocol.ANC -> "ANC"
+            else -> "Unknown mode $actual"
+        }
     }
 
     @Synchronized fun setEq(id: Int) {
