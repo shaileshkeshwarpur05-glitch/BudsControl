@@ -58,10 +58,17 @@ class MainActivity : ComponentActivity() {
             busy = true
             status = "Reading ANC, EQ, game mode and feature settings…"
             val result = withContext(Dispatchers.IO) {
-                runCatching { Triple(Triple(c.getNoise(), c.readCurrentEq(), c.readFeatureStates()), c.readBattery(), c.readSpatialAudio()) }
+                val noise = runCatching { c.getNoise() }
+                val eq = runCatching { c.readCurrentEq() }
+                val features = runCatching { c.readFeatureStates() }
+                val batteryRead = runCatching { c.readBattery() }
+                listOf(noise, eq, features, batteryRead)
             }
-            result.onSuccess {
-                val reportedNoise = it.first.first
+            val noise = result[0]
+            val eq = result[1]
+            val features = result[2]
+            val batteryRead = result[3]
+            noise.onSuccess { reportedNoise ->
                 selectedNoise = if (reportedNoise == 0x04 || reportedNoise == 0x08 || reportedNoise == 0x10) T310Protocol.ANC else reportedNoise
                 selectedAncLevel = when (reportedNoise) {
                     0x04 -> "Mild"
@@ -69,11 +76,18 @@ class MainActivity : ComponentActivity() {
                     0x10 -> "Moderate"
                     else -> selectedAncLevel
                 }
-                selectedEq = it.first.second
-                featureStates = it.first.third + (0x1B to it.third)
-                battery = it.second
-                status = "Connected • Earbud settings synced"
-            }.onFailure { status = "Settings read failed: " + it.message }
+            }
+            eq.onSuccess { selectedEq = it }
+            features.onSuccess { featureStates = it }
+            batteryRead.onSuccess { battery = it }.onFailure { battery = "Battery: unavailable" }
+            val failures = listOfNotNull(
+                noise.exceptionOrNull()?.let { "Noise" },
+                eq.exceptionOrNull()?.let { "EQ" },
+                features.exceptionOrNull()?.let { "features" },
+                batteryRead.exceptionOrNull()?.let { "battery" }
+            )
+            status = if (failures.isEmpty()) "Connected • Earbud settings synced"
+                else "Connected • Some settings unavailable: " + failures.joinToString(", ")
             busy = false
         }
     }
@@ -154,6 +168,7 @@ class MainActivity : ComponentActivity() {
                         }
                         FeatureCard("Sound effects", "Open a feature to view its controls") {
                             FeatureNavRow("EQ presets", "Choose an equalizer profile", selectedEq?.let { listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").getOrNull(it) } ?: "Not synced") { detailPage = "eq" }
+                            FeatureSwitchRow("Dynamic Audio", featureStates[0x1D] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1D, it, "Dynamic Audio") }
                             FeatureNavRow("Spatial Audio", "Immersive audio experience", if (featureStates[0x1B] == true) "On" else "Off") { detailPage = "spatial" }
                         }
 
