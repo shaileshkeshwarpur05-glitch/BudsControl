@@ -141,8 +141,6 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.weight(1f)) { Text("Noise cancellation", style = MaterialTheme.typography.titleMedium); Text(selectedAncLevel, color = MaterialTheme.colorScheme.primary) }
                                         TextButton(onClick = { ancSheetOpen = true }, enabled = connected && !busy) { Icon(Icons.Default.Tune, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Change") }
                                     }
-                                    FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") }
-                                    FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
                                 }
                             }
                             AnimatedVisibility(visible = selectedNoise == T310Protocol.TRANSPARENCY, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
