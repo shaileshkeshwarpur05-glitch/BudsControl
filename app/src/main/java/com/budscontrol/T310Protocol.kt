@@ -38,11 +38,7 @@ internal object T310Protocol {
 
     private const val RESPONSE_TIMEOUT_MS = 10_000L
 
-    private data class Frame(
-        val command: Int,
-        val sequence: Int,
-        val payload: ByteArray
-    )
+    private data class Frame(val command: Int, val payload: ByteArray)
 
     private fun awaitAvailable(input: InputStream, deadlineNanos: Long): Int {
         while (true) {
@@ -95,29 +91,17 @@ internal object T310Protocol {
         require(body.size >= packetOffset + 5) { "Response packet is too short" }
         val command = (body[packetOffset].toInt() and 255) or
             ((body[packetOffset + 1].toInt() and 255) shl 8)
-        val sequence = body[packetOffset + 2].toInt() and 255
         val payloadSize = (body[packetOffset + 3].toInt() and 255) or
             ((body[packetOffset + 4].toInt() and 255) shl 8)
         require(payloadSize <= body.size - packetOffset - 5) { "Invalid response payload length" }
-        return Frame(command, sequence, body.copyOfRange(packetOffset + 5, packetOffset + 5 + payloadSize))
+        return Frame(command, body.copyOfRange(packetOffset + 5, packetOffset + 5 + payloadSize))
     }
 
-    fun response(
-        input: InputStream,
-        command: Int,
-        expectedSequence: Int,
-        onPush: (Int, ByteArray) -> Unit = { _, _ -> }
-    ): ByteArray {
+    fun response(input: InputStream, command: Int, onPush: (Int, ByteArray) -> Unit = { _, _ -> }): ByteArray {
         val deadlineNanos = System.nanoTime() + RESPONSE_TIMEOUT_MS * 1_000_000L
         repeat(32) {
             val frame = readFrame(input, deadlineNanos)
-            if (frame.command == (command or RESPONSE)) {
-                check(frame.sequence == (expectedSequence and 255)) {
-                    "Response sequence mismatch for 0x%04X: expected %d, received %d"
-                        .format(command, expectedSequence and 255, frame.sequence)
-                }
-                return frame.payload
-            }
+            if (frame.command == (command or RESPONSE)) return frame.payload
             onPush(frame.command, frame.payload)
         }
         error("No matching response for command 0x%04X".format(command))
