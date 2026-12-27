@@ -91,7 +91,9 @@ class MainActivity : ComponentActivity() {
             val started = withContext(Dispatchers.IO) { runCatching { c.startFitTest() } }
             if (started.isFailure) {
                 fitTestRunning = false
-                fitTestStatus = "Could not start test: ${started.exceptionOrNull()?.message}"
+                val message = "Could not start test: ${started.exceptionOrNull()?.message}"
+                reportOperationFailure(c, message)
+                fitTestStatus = status
                 busy = false
                 return@launch
             }
@@ -102,7 +104,8 @@ class MainActivity : ComponentActivity() {
                 if (fitTestStopRequested) break
                 val read = withContext(Dispatchers.IO) { runCatching { c.pollFitTest() } }
                 if (read.isFailure) {
-                    fitTestStatus = "Lost connection while waiting for result."
+                    reportOperationFailure(c, "Fit-test polling failed: ${read.exceptionOrNull()?.message}")
+                    fitTestStatus = status
                     break
                 }
                 result = read.getOrNull()
@@ -140,7 +143,7 @@ class MainActivity : ComponentActivity() {
             gestureStatus = "Reading touch assignments…"
             val result = withContext(Dispatchers.IO) { runCatching { c.readGestureTable() } }
             result.onSuccess { gestureBindings = it; gestureStatus = "Touch assignments synced from the earbuds." }
-                .onFailure { gestureStatus = "Could not read touch assignments: ${it.message}" }
+                .onFailure { reportOperationFailure(c, "Could not read touch assignments: ${it.message}"); gestureStatus = status }
             busy = false
         }
     }
@@ -152,7 +155,7 @@ class MainActivity : ComponentActivity() {
             gestureStatus = "Updating touch assignment…"
             val result = withContext(Dispatchers.IO) { runCatching { c.setGestureFunction(dev, act, func) } }
             result.onSuccess { gestureBindings = it; gestureStatus = "Assignment saved and read back from the earbuds." }
-                .onFailure { gestureStatus = "Update failed: ${it.message}" }
+                .onFailure { reportOperationFailure(c, "Touch assignment update failed: ${it.message}"); gestureStatus = status }
             busy = false
         }
     }
@@ -181,6 +184,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun reportOperationFailure(c: T310Controller, message: String) {
+        val connectionLost = !c.isConnected()
+        if (connectionLost) {
+            c.close()
+            if (client === c) client = null
+            connected = false
+            battery = "Battery: unavailable"
+            status = "$message. Bluetooth connection lost; tap Reconnect."
+        } else {
+            status = message
         }
     }
 
@@ -582,7 +598,7 @@ class MainActivity : ComponentActivity() {
             status = "Updating Dual Device…"
             val result = withContext(Dispatchers.IO) { runCatching { val states = c.setDualDevice(enabled); states to c.readLinkedDevices() } }
             result.onSuccess { featureStates = it.first; dualDevices = it.second; status = "Dual Device " + if (enabled) "enabled" else "disabled" }
-                .onFailure { status = "Dual Device update failed: " + it.message }
+                .onFailure { reportOperationFailure(c, "Dual Device update failed: " + it.message) }
             busy = false
         }
     }
@@ -593,7 +609,7 @@ class MainActivity : ComponentActivity() {
             busy = true
             val result = withContext(Dispatchers.IO) { runCatching { c.readLinkedDevices() } }
             result.onSuccess { dualDevices = it; status = "Device list refreshed" }
-                .onFailure { status = "Device list failed: " + it.message }
+                .onFailure { reportOperationFailure(c, "Device list failed: " + it.message) }
             busy = false
         }
     }
@@ -605,7 +621,7 @@ class MainActivity : ComponentActivity() {
             status = when (action) { 0 -> "Disconnecting device…"; 1 -> "Connecting device…"; else -> "Forgetting device…" }
             val result = withContext(Dispatchers.IO) { runCatching { c.actOnLinkedDevice(mac, action) } }
             result.onSuccess { dualDevices = it; status = "Device list updated" }
-                .onFailure { status = "Device action failed: " + it.message }
+                .onFailure { reportOperationFailure(c, "Device action failed: " + it.message) }
             busy = false
         }
     }
@@ -617,7 +633,7 @@ class MainActivity : ComponentActivity() {
             status = "Changing ANC strength…"
             val result = withContext(Dispatchers.IO) { runCatching { c.setAncLevel(level) } }
             result.onSuccess { selectedAncLevel = it; status = "ANC strength set to " + it }
-                .onFailure { status = "ANC strength change failed: " + it.message }
+                .onFailure { reportOperationFailure(c, "ANC strength change failed: " + it.message) }
             busy = false
         }
     }
@@ -670,9 +686,9 @@ class MainActivity : ComponentActivity() {
                 if (mode == T310Protocol.TRANSPARENCY) {
                     val read = withContext(Dispatchers.IO) { runCatching { c.readFeatureStates() } }
                     read.onSuccess { featureStates = it }
-                        .onFailure { status = "Transparency selected; option read failed: " + it.message }
+                        .onFailure { reportOperationFailure(c, "Transparency selected; option read failed: " + it.message) }
                 }
-            }.onFailure { status = "Noise-control change failed: " + it.message }
+            }.onFailure { reportOperationFailure(c, "Noise-control change failed: " + it.message) }
             busy = false
         }
     }
@@ -683,7 +699,7 @@ class MainActivity : ComponentActivity() {
             busy = true
             val result = withContext(Dispatchers.IO) { runCatching { c.setEq(id); c.readCurrentEq() } }
             result.onSuccess { selectedEq = it; status = label + " selected" }
-                .onFailure { status = "EQ change failed: " + it.message }
+                .onFailure { reportOperationFailure(c, "EQ change failed: " + it.message) }
             busy = false
         }
     }
@@ -694,7 +710,7 @@ class MainActivity : ComponentActivity() {
             busy = true
             val result = withContext(Dispatchers.IO) { runCatching { c.setFeature(id, enabled) } }
             result.onSuccess { featureStates = it; status = label + if (enabled) " enabled" else " disabled" }
-                .onFailure { status = label + " update failed: " + it.message }
+                .onFailure { reportOperationFailure(c, label + " update failed: " + it.message) }
             busy = false
         }
     }
@@ -726,11 +742,7 @@ class MainActivity : ComponentActivity() {
             result.onSuccess {
                 status = "$label command acknowledged"
             }.onFailure {
-                client?.close()
-                client = null
-                connected = false
-                battery = "Battery: unavailable"
-                status = "Connection lost: ${it.message}. Reconnect to continue."
+                reportOperationFailure(c, "Command $label failed: ${it.message}")
             }
             busy = false
         }
@@ -743,10 +755,7 @@ class MainActivity : ComponentActivity() {
             battery = "Battery: refreshing…"
             val result = withContext(Dispatchers.IO) { runCatching { c.readBattery() } }
             result.onSuccess { battery = it }.onFailure {
-                client?.close()
-                client = null
-                battery = "Battery: unavailable"
-                status = "Battery read failed: ${it.message}. Reconnect to continue."
+                reportOperationFailure(c, "Battery read failed: ${it.message}")
             }
             busy = false
         }
