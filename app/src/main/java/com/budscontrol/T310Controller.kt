@@ -127,6 +127,13 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return states
     }
 
+    @Synchronized fun readSpatialAudio(): Boolean {
+        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
+        val actual = response.getOrNull(1)?.toInt()?.and(255)
+            ?: error("Earbuds returned no Spatial Audio state")
+        return actual != 0
+    }
+
     @Synchronized fun setSpatialAudio(enabled: Boolean): Map<Int, Boolean> {
         // T310 spatial audio uses the dedicated 0x0422 command, not feature 0x1B.
         if (enabled) request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
