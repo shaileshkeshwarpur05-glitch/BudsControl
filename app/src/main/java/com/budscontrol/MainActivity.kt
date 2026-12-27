@@ -704,9 +704,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun FeatureSwitchRow(title: String, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xFF191919),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            }
         }
     }
 
@@ -765,10 +775,14 @@ class MainActivity : ComponentActivity() {
             battery = "Battery: unavailable"
             return
         }
-        if (client != null) {
-            // Opening the app again refreshes the battery without forcing a new RFCOMM session.
+        if (client?.isConnected() == true) {
+            // Reuse only a live RFCOMM session; a failed command closes the old socket.
             if (scope != null) refreshAllSettings(scope)
             return
+        } else {
+            client?.close()
+            client = null
+            connected = false
         }
         if (busy) return
         busy = true
