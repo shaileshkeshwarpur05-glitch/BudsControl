@@ -203,7 +203,6 @@ class MainActivity : ComponentActivity() {
             val eq = reads.second.first
             val features = reads.second.second
             val batteryRead = reads.third
-            val spatialRead = withContext(Dispatchers.IO) { runCatching { c.readSpatialMode() } }
             noise.onSuccess { reportedNoise ->
                 selectedNoise = if (reportedNoise == 0x04 || reportedNoise == 0x08 || reportedNoise == 0x10) T310Protocol.ANC else reportedNoise
                 selectedAncLevel = when (reportedNoise) {
@@ -214,15 +213,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             eq.onSuccess { selectedEq = it }
-            features.onSuccess { featureStates = it }
-            spatialRead.onSuccess { spatialMode = it }
+            features.onSuccess { featureStates = it; spatialMode = if (it[0x1B] == true) 1 else 0 }
             batteryRead.onSuccess { battery = it }.onFailure { battery = "Battery: unavailable" }
             val failures = listOfNotNull(
                 noise.exceptionOrNull()?.let { "Noise" },
                 eq.exceptionOrNull()?.let { "EQ" },
                 features.exceptionOrNull()?.let { "features" },
-                batteryRead.exceptionOrNull()?.let { "battery" },
-                spatialRead.exceptionOrNull()?.let { "Spatial Audio" }
+                batteryRead.exceptionOrNull()?.let { "battery" }
             )
             if (!c.isConnected()) {
                 if (client === c) client = null
