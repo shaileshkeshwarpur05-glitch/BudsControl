@@ -20,6 +20,9 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.rememberScrollState
@@ -110,7 +113,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Welcome, $displayName", style = MaterialTheme.typography.headlineMedium)
                                 Text("BudsControl • realme Buds T310", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { detailPage = "settings" }) { Text("Settings") }
+                            IconButton(onClick = { detailPage = "settings" }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                         }
                         ElevatedCard(Modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF101010))) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -137,18 +140,19 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.weight(1f)) { Text("Noise cancellation", style = MaterialTheme.typography.titleMedium); Text(selectedAncLevel, color = MaterialTheme.colorScheme.primary) }
                                         TextButton(onClick = { ancSheetOpen = true }, enabled = connected && !busy) { Icon(Icons.Default.Tune, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Change") }
                                     }
+                                    FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") }
                                     FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
                                 }
                             }
                             AnimatedVisibility(visible = selectedNoise == T310Protocol.TRANSPARENCY, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HorizontalDivider(); Text("Transparency settings", style = MaterialTheme.typography.titleMedium); FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") } }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HorizontalDivider(); Text("Transparency settings", style = MaterialTheme.typography.titleMedium); FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") }
+                                    FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
+                                }
                             }
                         }
                         FeatureCard("Sound effects", "Open a feature to view its controls") {
                             FeatureNavRow("EQ presets", "Choose an equalizer profile", selectedEq?.let { listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").getOrNull(it) } ?: "Not synced") { detailPage = "eq" }
                             FeatureNavRow("Spatial Audio", "Immersive audio experience", if (featureStates[0x1B] == true) "On" else "Off") { detailPage = "spatial" }
-                            FeatureNavRow("Enhance Voices", "Make voices clearer", if (featureStates[0x09] == true) "On" else "Off") { detailPage = "voices" }
-                            FeatureNavRow("Wind Noise Reduction", "Reduce wind noise outdoors", if (featureStates[0x1A] == true) "On" else "Off") { detailPage = "wind" }
                         }
 
                         FeatureCard("More features", "Tap to open feature details") {
@@ -173,20 +177,29 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (detailPage.isNotEmpty()) {
-                    AlertDialog(
+                    Dialog(
                         onDismissRequest = { detailPage = "" },
-                        title = { Text(when (detailPage) {
-                            "eq" -> "EQ presets"
-                            "game" -> "Game Mode"
-                            "spatial" -> "Spatial Audio"
-                            "dual" -> "Dual Device"
-                            "settings" -> "Settings"
-                            "voices" -> "Enhance Voices"
-                            "wind" -> "Wind Noise Reduction"
-                            else -> "Feature information"
-                        }) },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        properties = DialogProperties(usePlatformDefaultWidth = false)
+                    ) {
+                        Surface(Modifier.fillMaxSize(), color = Color(0xFF080808)) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { detailPage = "" }) { Text("‹", style = MaterialTheme.typography.headlineLarge) }
+                                    Text(
+                                        when (detailPage) {
+                                            "eq" -> "EQ presets"
+                                            "game" -> "Game Mode"
+                                            "spatial" -> "Spatial Audio"
+                                            "dual" -> "Dual Device"
+                                            "settings" -> "Settings"
+                                            else -> "Feature information"
+                                        },
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                }
                                 when (detailPage) {
                                     "eq" -> {
                                         Text("Choose the sound profile you prefer. The selected preset is sent to the earbuds and read back for verification.")
@@ -197,41 +210,34 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     "game" -> {
-                                        Text("Game Mode is intended to reduce audio latency during gaming. The app reads the earbud status after changing it.")
+                                        Text("Game Mode reduces audio latency for gaming. The earbuds' reported state is read back after the change.")
                                         FeatureSwitchRow("Game Mode", featureStates[0x06] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x06, it, "Game Mode") }
                                     }
                                     "spatial" -> {
-                                        Text("Spatial Audio creates a more immersive, spatial sound presentation. T310 reports a spatial status, but switching uses a dedicated command that is not yet safely implemented. The switch is intentionally unavailable rather than sending an unverified command.")
+                                        Text("Spatial Audio on T310 needs the earbud spatial toggle and the 3D-audio source selection. The source command is documented, but must be validated against your firmware before enabling a control that could leave the audio mode inconsistent.")
                                         FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, false) { }
-                                        Text("Integration: pending protocol verification", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                        Text("Protocol integration is not yet hardware-verified.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     "dual" -> {
-                                        Text("Dual Device is designed to maintain connections with two source devices. The T310 workflow requires device-list and follow-up commands; a simple feature toggle is incomplete. Device blocking/disconnection is not available until that workflow is implemented.")
+                                        Text("Dual Device uses feature 0x11, a device list from 0x0112, and phone-state follow-up. Device actions depend on the model's supported manager command.")
                                         FeatureSwitchRow("Dual Device", featureStates[0x11] == true, false) { }
-                                        Text("Device management: pending protocol integration", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                        Text("Device list, connect/disconnect and forget actions are not enabled until the T310 response format and supported action path are validated.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     "settings" -> {
                                         Text("Personalize the name shown on the home screen.")
                                         OutlinedButton(onClick = { nameDialogOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Edit display name • $displayName") }
                                         HorizontalDivider()
-                                        Text("About BudsControl", style = MaterialTheme.typography.titleMedium)
+                                        Text("About BudsControl", style = MaterialTheme.typography.titleLarge)
                                         Text("Version 0.1.0 • Community alpha")
                                         Text("An independent companion app project for realme Buds T310. Not affiliated with or endorsed by realme.")
                                         Text("Developer: Shailesh")
-                                        Text("Some controls are experimental and require testing with physical earbuds.")
+                                        Text("Experimental controls require testing with physical earbuds.")
                                     }
-                                    "voices", "wind" -> {
-                                        val id = if (detailPage == "voices") 0x09 else 0x1A
-                                        val label = if (detailPage == "voices") "Enhance Voices" else "Wind Noise Reduction"
-                                        Text(if (detailPage == "voices") "Enhances vocal clarity in supported listening modes." else "Helps reduce wind noise when using the earbuds outdoors.")
-                                        FeatureSwitchRow(label, featureStates[id] == true, connected && !busy) { toggleTransparencyFeature(scope, id, it, label) }
-                                    }
-                                    else -> Text("This feature is not integrated yet. It is shown for visibility, but no unsupported command will be sent.")
                                 }
+                                Spacer(Modifier.height(24.dp))
                             }
-                        },
-                        confirmButton = { TextButton(onClick = { detailPage = "" }) { Text("Close") } }
-                    )
+                        }
+                    }
                 }
                 if (nameDialogOpen) {
                     var editedName by remember { mutableStateOf(displayName) }
