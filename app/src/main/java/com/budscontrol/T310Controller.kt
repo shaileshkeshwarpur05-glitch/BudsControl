@@ -8,7 +8,7 @@ import java.util.UUID
 internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     private val uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private var socket: BluetoothSocket? = null
-    private var sequence = 0
+    private var sequence = 0\n    @Volatile private var pendingFitResult: FitResult? = null\n\n    data class FitResult(val left: Int, val right: Int)
 
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
@@ -28,7 +28,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return try {
             s.outputStream.write(T310Protocol.frame(cmd, sequence++ and 255, payload))
             s.outputStream.flush()
-            T310Protocol.response(s.inputStream, cmd)
+            T310Protocol.response(s.inputStream, cmd) { pushedCommand, pushedPayload ->\n                if (pushedCommand == 0x0204 && pushedPayload.size >= 5 && (pushedPayload[0].toInt() and 255) == 0x04) {\n                    var left: Int? = null\n                    var right: Int? = null\n                    var i = 1\n                    while (i + 1 < pushedPayload.size) {\n                        when (pushedPayload[i].toInt() and 255) {\n                            1 -> left = pushedPayload[i + 1].toInt() and 255\n                            2 -> right = pushedPayload[i + 1].toInt() and 255\n                        }\n                        i += 2\n                    }\n                    if (left != null && right != null) pendingFitResult = FitResult(left, right)\n                }\n            }
         } catch (t: Throwable) {
             closeQuietly()
             throw IllegalStateException(
@@ -194,6 +194,21 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         check(actual == presetId) {
             "EQ verification failed: requested preset $presetId, earbuds reported ${actual ?: "unknown"}"
         }
+    }
+
+    @Synchronized fun startFitTest() {
+        pendingFitResult = null
+        request(0x0405, byteArrayOf(1)).ok()
+    }
+
+    /** Polls the RFCOMM stream via a harmless battery read so queued 0x0204 pushes are dispatched. */
+    @Synchronized fun pollFitTest(): FitResult? {
+        request(T310Protocol.GET_BATTERY, byteArrayOf()).ok()
+        return pendingFitResult
+    }
+
+    @Synchronized fun stopFitTest() {
+        request(0x0405, byteArrayOf(0)).ok()
     }
 
     @Synchronized fun readBattery(): String {
