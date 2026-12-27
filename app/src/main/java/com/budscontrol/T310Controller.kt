@@ -41,7 +41,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
 
     private fun ByteArray.ok(): ByteArray {
         check(isNotEmpty() && this[0].toInt() == 0) {
-            "Earbuds rejected the command (status \${firstOrNull()})"
+            "Earbuds rejected the command (status ${firstOrNull()})"
         }
         return this
     }
@@ -57,7 +57,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         val actual = request(T310Protocol.GET_EQ, byteArrayOf()).ok()
             .getOrNull(1)?.toInt()?.and(255)
         check(actual == id) {
-            "EQ verification failed: requested $id, earbuds reported \${actual ?: "unknown"}"
+            "EQ verification failed: requested $id, earbuds reported ${actual ?: "unknown"}"
         }
     }
 
@@ -70,7 +70,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         repeat(count) {
             if (i + 1 < p.size) {
                 val kind = p[i].toInt() and 255; val raw = p[i+1].toInt() and 255
-                out += "\${names[kind] ?: "Device"}: \${raw and 127}%\${if (raw and 128 != 0) " charging" else ""}"
+                out += "${names[kind] ?: "Device"}: ${raw and 127}%${if (raw and 128 != 0) " charging" else ""}"
             }
             i += 2
         }
