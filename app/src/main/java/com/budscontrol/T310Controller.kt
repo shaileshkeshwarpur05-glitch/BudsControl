@@ -175,19 +175,14 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return states
     }
 
-    @Synchronized fun readSpatialMode(): Int {
-        val response = request(T310Protocol.GET_SPATIAL, byteArrayOf()).ok()
-        return response.getOrNull(1)?.toInt()?.and(255)
-            ?: error("Earbuds returned an empty Spatial Audio response")
-    }
+    @Synchronized fun readSpatialMode(): Int = if (readFeatureStates()[0x1B] == true) 1 else 0
 
     @Synchronized fun setSpatialAudio(enabled: Boolean): Int {
-        // T310 spatial-by-type path: source 0 = earbuds render; 0x0422 type 0/1.
-        if (enabled) request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
-        request(T310Protocol.SET_SPATIAL, byteArrayOf(if (enabled) 1 else 0)).ok()
-        val actual = readSpatialMode()
+        // T310 uses the reported 0x1B spatial switch, not the spatial-by-type 0x0422 path.
+        val states = setFeature(0x1B, enabled)
+        val actual = if (states[0x1B] == true) 1 else 0
         check(actual == if (enabled) 1 else 0) {
-            "Spatial Audio verification failed: requested ${if (enabled) "fixed" else "off"}, earbuds reported type $actual"
+            "Spatial Audio verification failed: requested $enabled, earbuds reported $actual"
         }
         return actual
     }
