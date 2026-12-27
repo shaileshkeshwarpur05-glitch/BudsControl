@@ -20,15 +20,35 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
         runCatching { BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery() }
-        val s = device.createRfcommSocketToServiceRecord(uuid)
-        try {
-            s.connect()
-            socket = s
-            sequence = 0
-        } catch (t: Throwable) {
-            runCatching { s.close() }
-            throw t
+        var lastError: Throwable? = null
+        // Try the standard authenticated RFCOMM channel first. If the peer rejects
+        // that channel, make one clean insecure RFCOMM attempt as a fallback.
+        val socketFactories = listOf(
+            { device.createRfcommSocketToServiceRecord(uuid) },
+            { device.createInsecureRfcommSocketToServiceRecord(uuid) }
+        )
+        for (factory in socketFactories) {
+            val candidate = factory()
+            try {
+                candidate.connect()
+                socket = candidate
+                sequence = 0
+                return
+            } catch (t: Throwable) {
+                lastError = t
+                runCatching { candidate.close() }
+                try {
+                    Thread.sleep(400)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IllegalStateException("Bluetooth reconnect interrupted", interrupted)
+                }
+            }
         }
+        throw IllegalStateException(
+            "Could not open an RFCOMM connection to the earbuds: ${lastError?.message ?: "unknown error"}",
+            lastError
+        )
     }
 
     @Synchronized private fun request(cmd: Int, payload: ByteArray): ByteArray {
@@ -39,7 +59,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
             sequence = (sequence + 1) and 255
             s.outputStream.write(T310Protocol.frame(cmd, requestSequence, payload))
             s.outputStream.flush()
-            T310Protocol.response(s.inputStream, cmd, requestSequence) { pushedCommand, pushedPayload ->
+            T310Protocol.response(s.inputStream, cmd) { pushedCommand, pushedPayload ->
                 if (pushedCommand == 0x0204 && pushedPayload.size >= 5 && (pushedPayload[0].toInt() and 255) == 0x04) {
                     var left: Int? = null
                     var right: Int? = null
