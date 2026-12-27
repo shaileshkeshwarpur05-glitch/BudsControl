@@ -75,20 +75,21 @@ class MainActivity : ComponentActivity() {
             }
             fitTestStatus = "Testing seal… keep both earbuds in place."
             var result: T310Controller.FitResult? = null
-            repeat(20) {
+            for (attempt in 0 until 20) {
                 delay(500)
+                if (fitTestStopRequested) break
                 val read = withContext(Dispatchers.IO) { runCatching { c.pollFitTest() } }
                 if (read.isFailure) {
                     fitTestStatus = "Lost connection while waiting for result."
-                    return@repeat
+                    break
                 }
                 result = read.getOrNull()
-                if (result != null) return@repeat
+                if (result != null) break
             }
             withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
             fitTestRunning = false
             fitTestResult = result
-            fitTestStatus = if (result == null) {
+            fitTestStatus = if (fitTestStopRequested) {\n                "Fit test stopped."\n            } else if (result == null) {
                 "No fit-test result received. T310 may send this result only to realme Link."
             } else {
                 "Fit test complete."
@@ -156,7 +157,7 @@ class MainActivity : ComponentActivity() {
     private var selectedAncLevel by mutableStateOf("Not synced")
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
-    private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())\n    private var fitTestRunning by mutableStateOf(false)\n    private var fitTestStatus by mutableStateOf("Wear both earbuds securely, then start the test.")\n    private var fitTestResult by mutableStateOf<T310Controller.FitResult?>(null)
+    private var dualDevices by mutableStateOf<List<T310Controller.LinkedDevice>>(emptyList())\n    private var fitTestRunning by mutableStateOf(false)\n    private var fitTestStopRequested = false\n    private var fitTestStatus by mutableStateOf("Wear both earbuds securely, then start the test.")\n    private var fitTestResult by mutableStateOf<T310Controller.FitResult?>(null)
 
     private var client: T310Controller? = null
     private var autoConnectPending = false
