@@ -32,9 +32,12 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     @Synchronized private fun request(cmd: Int, payload: ByteArray): ByteArray {
         val s = socket ?: error("Not connected")
         return try {
-            s.outputStream.write(T310Protocol.frame(cmd, sequence++ and 255, payload))
+            check(s.isConnected) { "Bluetooth socket is no longer connected" }
+            val requestSequence = sequence and 255
+            sequence = (sequence + 1) and 255
+            s.outputStream.write(T310Protocol.frame(cmd, requestSequence, payload))
             s.outputStream.flush()
-            T310Protocol.response(s.inputStream, cmd) { pushedCommand, pushedPayload ->
+            T310Protocol.response(s.inputStream, cmd, requestSequence) { pushedCommand, pushedPayload ->
                 if (pushedCommand == 0x0204 && pushedPayload.size >= 5 && (pushedPayload[0].toInt() and 255) == 0x04) {
                     var left: Int? = null
                     var right: Int? = null
