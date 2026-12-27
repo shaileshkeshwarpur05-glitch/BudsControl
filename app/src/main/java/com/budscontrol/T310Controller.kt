@@ -187,7 +187,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     }
 
     @Synchronized fun setEq(id: Int) {
-        val presetId = when (id) { 0 -> 101; 1 -> 103; 2 -> 102; 3 -> 104; else -> error("Unknown EQ preset") }
+        val presetId = when (id) { 0 -> 103; 1 -> 101; 2 -> 104; 3 -> 102; else -> error("Unknown EQ preset") }
         request(T310Protocol.SET_EQ, byteArrayOf(presetId.toByte())).ok()
         val actual = request(T310Protocol.GET_EQ, byteArrayOf()).ok()
             .getOrNull(1)?.toInt()?.and(255)
