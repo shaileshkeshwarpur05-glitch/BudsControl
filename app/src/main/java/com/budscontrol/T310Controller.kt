@@ -118,7 +118,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     }
 
     @Synchronized fun setFeature(id: Int, enabled: Boolean): Map<Int, Boolean> {
-        require(id in listOf(0x06, 0x09, 0x1A, 0x1D))
+        require(id in listOf(0x06, 0x09, 0x1A, 0x1B, 0x1D))
         request(T310Protocol.SET_FEATURE, byteArrayOf(id.toByte(), if (enabled) 1 else 0)).ok()
         val states = readFeatureStates()
         check(states[id] == enabled) {
