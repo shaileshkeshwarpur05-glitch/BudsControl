@@ -13,6 +13,8 @@ internal object T310Protocol {
     const val SET_NOISE = 0x0404
     const val SET_EQ = 0x0406
     const val SET_SPATIAL_SOURCE = 0x041E
+    const val SET_SPATIAL = 0x0422
+    const val GET_SPATIAL = 0x012A
     const val SET_PHONE_STATE = 0x0413
     const val GET_DUAL_DEVICES = 0x0112
     const val SET_DEVICE_ACTION = 0x040B
