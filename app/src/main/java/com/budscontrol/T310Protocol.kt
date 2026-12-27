@@ -75,7 +75,8 @@ internal object T310Protocol {
     fun response(input: InputStream, command: Int, onPush: (Int, ByteArray) -> Unit = { _, _ -> }): ByteArray {
         repeat(16) {
             val (receivedCommand, payload) = readFrame(input)
-            if (receivedCommand == (command or RESPONSE)) return payload\n            onPush(receivedCommand, payload)
+            if (receivedCommand == (command or RESPONSE)) return payload
+            onPush(receivedCommand, payload)
         }
         error("No matching response for command 0x%04X".format(command))
     }
