@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
             val eq = reads.second.first
             val features = reads.second.second
             val batteryRead = reads.third
+            val spatialRead = withContext(Dispatchers.IO) { runCatching { c.readSpatialMode() } }
             noise.onSuccess { reportedNoise ->
                 selectedNoise = if (reportedNoise == 0x04 || reportedNoise == 0x08 || reportedNoise == 0x10) T310Protocol.ANC else reportedNoise
                 selectedAncLevel = when (reportedNoise) {
@@ -214,21 +215,31 @@ class MainActivity : ComponentActivity() {
             }
             eq.onSuccess { selectedEq = it }
             features.onSuccess { featureStates = it }
+            spatialRead.onSuccess { spatialMode = it }
             batteryRead.onSuccess { battery = it }.onFailure { battery = "Battery: unavailable" }
             val failures = listOfNotNull(
                 noise.exceptionOrNull()?.let { "Noise" },
                 eq.exceptionOrNull()?.let { "EQ" },
                 features.exceptionOrNull()?.let { "features" },
-                batteryRead.exceptionOrNull()?.let { "battery" }
+                batteryRead.exceptionOrNull()?.let { "battery" },
+                spatialRead.exceptionOrNull()?.let { "Spatial Audio" }
             )
-            status = if (failures.isEmpty()) "Connected • Earbud settings synced"
-                else "Connected • Some settings unavailable: " + failures.joinToString(", ")
+            if (!c.isConnected()) {
+                if (client === c) client = null
+                connected = false
+                battery = "Battery: unavailable"
+                status = "Bluetooth session ended while syncing. Tap Reconnect."
+            } else {
+                status = if (failures.isEmpty()) "Connected • Earbud settings synced"
+                    else "Connected • Some settings unavailable: " + failures.joinToString(", ")
+            }
             busy = false
         }
     }
 
     private var selectedNoise by mutableStateOf<Int?>(null)
     private var selectedEq by mutableStateOf<Int?>(null)
+    private var spatialMode by mutableStateOf<Int?>(null)
     private var selectedAncLevel by mutableStateOf("Not synced")
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
@@ -312,12 +323,12 @@ class MainActivity : ComponentActivity() {
                         FeatureCard("Sound effects", "Open a feature to view its controls") {
                             FeatureNavRow("EQ presets", "Choose an equalizer profile", selectedEq?.let { listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").getOrNull(it) } ?: "Not synced") { detailPage = "eq" }
                             FeatureSwitchRow("Dynamic Audio", featureStates[0x1D] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1D, it, "Dynamic Audio") }
-                            FeatureNavRow("Spatial Audio", "Immersive audio experience", if (featureStates[0x1B] == true) "On" else "Off") { detailPage = "spatial" }
+                            FeatureNavRow("Spatial Audio", "Fixed 3D sound from the earbuds", if (spatialMode == 1) "On" else if (spatialMode == 0) "Off" else "Not synced") { detailPage = "spatial" }
                         }
 
                         FeatureCard("More features", "Tap to open feature details") {
-                            FeatureNavRow("Game Mode", "Low-latency audio for gaming", if (featureStates[0x06] == true) "On" else "Off") { detailPage = "game" }
-                            FeatureNavRow("Dual Device", "Connect two devices", if (featureStates[0x11] == true) "On" else "Off") { detailPage = "dual" }
+                            FeatureSwitchRow("Game Mode", featureStates[0x06] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x06, it, "Game Mode") }
+                            FeatureNavRow("Dual Device", "Manage two connected source devices", if (featureStates[0x11] == true) "On" else "Off") { detailPage = "dual" }
                             FeatureNavRow("Earbud fit test", "Check left and right ear-tip seal", "Open") { detailPage = "fit" }
                             FeatureNavRow("Find My Earbuds", "Play a locating sound from the earbuds", "Open") { detailPage = "find" }
                             FeatureNavRow("Button settings", "Customize double-tap and triple-tap actions", "Open") { detailPage = "gestures"; refreshGestures(scope) }
@@ -375,8 +386,9 @@ class MainActivity : ComponentActivity() {
                                         FeatureSwitchRow("Game Mode", featureStates[0x06] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x06, it, "Game Mode") }
                                     }
                                     "spatial" -> {
-                                        Text("3D audio is rendered by the earbuds. The app selects the earbud audio source before switching the spatial feature.")
-                                        FeatureSwitchRow("Spatial Audio", featureStates[0x1B] == true, connected && !busy) { setSpatialAudio(scope, it) }
+                                        Text("Fixed 3D audio is rendered by the earbuds. This control uses the T310 spatial-type command and checks the mode reported back by the earbuds.")
+                                        FeatureSwitchRow("Spatial Audio", spatialMode == 1, connected && !busy) { setSpatialAudio(scope, it) }
+                                        Text(if (spatialMode == null) "Current mode has not been read yet." else if (spatialMode == 1) "Earbuds report: Fixed 3D audio ON" else "Earbuds report: OFF", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                     }
                                     "find" -> {
                                         Text("Make your realme Buds T310 play a sound so you can locate them nearby.")
@@ -551,8 +563,8 @@ class MainActivity : ComponentActivity() {
             status = "Updating Spatial Audio…"
             val result = withContext(Dispatchers.IO) { runCatching { c.setSpatialAudio(enabled) } }
             result.onSuccess {
-                featureStates = it
-                status = "Spatial Audio " + if (enabled) "enabled" else "disabled"
+                spatialMode = it
+                status = "Earbuds confirmed Spatial Audio " + if (enabled) "ON" else "OFF"
             }.onFailure {
                 // T310Controller closes its RFCOMM socket after a failed command.
                 // Clear the stale client too, otherwise Reconnect only tries to reuse it.
