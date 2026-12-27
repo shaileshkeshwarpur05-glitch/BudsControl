@@ -12,6 +12,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     @Volatile private var pendingFitResult: FitResult? = null
 
     data class FitResult(val left: Int, val right: Int)
+    data class GestureBinding(val dev: Int, val button: Int, val act: Int, val func: Int)
 
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
@@ -61,6 +62,34 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
             "Earbuds rejected the command (status ${firstOrNull()})"
         }
         return this
+    }
+
+    @Synchronized fun readGestureTable(): List<GestureBinding> {
+        val response = request(T310Protocol.GET_GESTURES, byteArrayOf()).ok()
+        require(response.size >= 2) { "Short gesture-table response" }
+        val count = response[1].toInt() and 255
+        require(response.size >= 2 + count * 4) { "Malformed gesture-table response" }
+        return (0 until count).map { index ->
+            val offset = 2 + index * 4
+            GestureBinding(response[offset].toInt() and 255, response[offset + 1].toInt() and 255,
+                response[offset + 2].toInt() and 255, response[offset + 3].toInt() and 255)
+        }
+    }
+
+    @Synchronized fun setGestureFunction(dev: Int, act: Int, func: Int): List<GestureBinding> {
+        require(dev in 1..2 && act in 2..3) { "Only left/right double-tap and triple-tap are customizable here" }
+        val current = readGestureTable()
+        val matches = current.filter { it.dev == dev && it.button == 1 && it.act == act }
+        val updated = if (matches.isEmpty()) current + GestureBinding(dev, 1, act, func)
+            else current.map { if (it.dev == dev && it.button == 1 && it.act == act) it.copy(func = func) else it }
+        val entries = updated.flatMap { listOf(it.dev.toByte(), it.button.toByte(), it.act.toByte(), it.func.toByte()) }.toByteArray()
+        request(T310Protocol.SET_GESTURES, byteArrayOf(updated.size.toByte()) + entries).ok()
+        val verified = readGestureTable()
+        val actual = verified.filter { it.dev == dev && it.button == 1 && it.act == act }
+        check(actual.isNotEmpty() && actual.all { it.func == func }) {
+            "Gesture verification failed: earbuds did not report the requested assignment"
+        }
+        return verified
     }
 
     @Synchronized fun getNoise(): Int {
