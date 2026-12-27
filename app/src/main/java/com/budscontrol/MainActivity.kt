@@ -163,6 +163,22 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                if (ancSheetOpen) {
+                    ModalBottomSheet(onDismissRequest = { ancSheetOpen = false }, containerColor = Color(0xFF171717)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Noise cancellation", style = MaterialTheme.typography.titleLarge)
+                            Text("Choose the strength that suits your surroundings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf("Max" to "Best for very noisy places, such as trains and aircraft.", "Moderate" to "Best for streets, malls and everyday noise.", "Mild" to "Best for quieter places, such as home and office.").forEach { (level, description) ->
+                                Surface(onClick = { ancSheetOpen = false; applyAncLevel(scope, level) }, enabled = connected && !busy, color = if (selectedAncLevel == level) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f) else Color.Transparent, shape = MaterialTheme.shapes.large) {
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) { Text(level, style = MaterialTheme.typography.titleMedium); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                        RadioButton(selected = selectedAncLevel == level, onClick = null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         askPermission()
