@@ -1,5 +1,6 @@
 package com.budscontrol
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import java.io.Closeable
@@ -18,6 +19,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
 
     @Synchronized fun connect() {
         check(socket == null) { "Already connected; disconnect before reconnecting" }
+        runCatching { BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery() }
         val s = device.createRfcommSocketToServiceRecord(uuid)
         try {
             s.connect()
