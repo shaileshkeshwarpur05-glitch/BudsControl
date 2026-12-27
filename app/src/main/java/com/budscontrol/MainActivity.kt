@@ -169,6 +169,28 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun NoiseModeTile(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        Surface(onClick = onClick, enabled = enabled, modifier = modifier.height(104.dp), shape = MaterialTheme.shapes.large, color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+            Column(Modifier.fillMaxSize().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(27.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+
+    private fun applyAncLevel(scope: CoroutineScope, level: String) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = "Changing ANC strength…"
+            val result = withContext(Dispatchers.IO) { runCatching { c.setAncLevel(level) } }
+            result.onSuccess { selectedAncLevel = it; status = "ANC strength set to " + it }
+                .onFailure { status = "ANC strength change failed: " + it.message }
+            busy = false
+        }
+    }
+    @Composable
     private fun FeatureCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
         ElevatedCard(Modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF101010))) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
