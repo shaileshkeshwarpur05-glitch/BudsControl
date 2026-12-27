@@ -157,16 +157,22 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         var i = 1
         val devices = mutableListOf<LinkedDevice>()
         repeat(count) {
-            require(i + 9 <= p.size) { "Malformed dual-device entry header" }
+            require(i + 7 <= p.size) { "Malformed dual-device entry header" }
             val macBytes = p.copyOfRange(i, i + 6).reversedArray()
-            val state = p[i + 6].toInt() and 255
-            val nameLength = p[i + 8].toInt() and 255
-            require(i + 9 + nameLength <= p.size) { "Malformed dual-device name length" }
-            val rawName = String(p, i + 9, nameLength, Charsets.UTF_8).trim()
+            val entryLength = p[i + 6].toInt() and 255
+            require(entryLength >= 3 && i + 7 + entryLength <= p.size) {
+                "Malformed dual-device entry length"
+            }
+            val state = p[i + 7].toInt() and 255
+            val nameLength = p[i + 9].toInt() and 255
+            require(nameLength <= entryLength - 3 && i + 10 + nameLength <= p.size) {
+                "Malformed dual-device name length"
+            }
+            val rawName = String(p, i + 10, nameLength, Charsets.UTF_8).trim()
             val mac = macBytes.joinToString(":") { b -> "%02X".format(b.toInt() and 255) }
             val name = rawName.ifBlank { "Device ${mac.takeLast(5)}" }
             devices += LinkedDevice(mac, name, state == 2)
-            i += 9 + nameLength
+            i += 7 + entryLength
         }
         return devices
     }
