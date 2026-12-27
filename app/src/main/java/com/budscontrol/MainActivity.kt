@@ -285,7 +285,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        askPermission()
+        // Run permission/connect flow after the Activity view is attached.
+        // Never launch Activity Result APIs from inside Compose composition.
+        window.decorView.post { askPermission() }
     }
 
     @Composable
