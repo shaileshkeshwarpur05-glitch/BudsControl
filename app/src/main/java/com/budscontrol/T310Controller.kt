@@ -52,6 +52,22 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
             ?: error("Earbuds returned an empty noise-mode response")).toInt() and 255
     }
 
+    @Synchronized fun setAncLevel(level: String): String {
+        val slot = when (level) {
+            "Mild" -> 2
+            "Max" -> 3
+            "Moderate" -> 4
+            else -> error("Unknown ANC level")
+        }
+        val mask = 1 shl (slot % 8)
+        val payload = byteArrayOf(1, 1, mask.toByte())
+        request(T310Protocol.SET_NOISE, payload).ok()
+        check(getNoise() == T310Protocol.ANC) {
+            "Earbuds did not remain in ANC mode after changing its level"
+        }
+        return level
+    }
+
     @Synchronized fun setNoise(mode: Int): String {
         require(mode in listOf(1, 2, 8))
         request(T310Protocol.SET_NOISE, byteArrayOf(1, 1, mode.toByte())).ok()
