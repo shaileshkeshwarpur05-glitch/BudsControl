@@ -5,43 +5,43 @@ import android.bluetooth.BluetoothSocket
 import java.io.Closeable
 import java.util.UUID
 
+/** Experimental: open a fresh RFCOMM session for every command transaction. */
 internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     private val uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-    private var socket: BluetoothSocket? = null
-    private var sequence = 0
+    @Volatile private var closed = false
 
     @Synchronized fun connect() {
-        check(socket == null) { "Already connected; disconnect before reconnecting" }
-        val s = device.createRfcommSocketToServiceRecord(uuid)
+        closed = false
+        val probe = device.createRfcommSocketToServiceRecord(uuid)
         try {
-            s.connect()
-            socket = s
-            sequence = 0
-        } catch (t: Throwable) {
-            runCatching { s.close() }
-            throw t
+            probe.connect()
+        } finally {
+            runCatching { probe.close() }
         }
     }
 
     @Synchronized private fun request(cmd: Int, payload: ByteArray): ByteArray {
-        val s = socket ?: error("Not connected")
-        return try {
-            s.outputStream.write(T310Protocol.frame(cmd, sequence++ and 255, payload))
+        check(!closed) { "Controller is closed; connect again" }
+        val s: BluetoothSocket = device.createRfcommSocketToServiceRecord(uuid)
+        try {
+            s.connect()
+            s.outputStream.write(T310Protocol.frame(cmd, 0, payload))
             s.outputStream.flush()
-            T310Protocol.response(s.inputStream, cmd)
+            return T310Protocol.response(s.inputStream, cmd)
         } catch (t: Throwable) {
-            closeQuietly()
             throw IllegalStateException(
-                "Bluetooth command 0x%04X failed: %s. Reconnect the earbuds.".format(
+                "Bluetooth transaction 0x%04X failed: %s".format(
                     cmd, t.message ?: t.javaClass.simpleName
                 ), t
             )
+        } finally {
+            runCatching { s.close() }
         }
     }
 
     private fun ByteArray.ok(): ByteArray {
         check(isNotEmpty() && this[0].toInt() == 0) {
-            "Earbuds rejected the command (status ${firstOrNull()})"
+            "Earbuds rejected the command; status=" + firstOrNull()
         }
         return this
     }
@@ -57,7 +57,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         val actual = request(T310Protocol.GET_EQ, byteArrayOf()).ok()
             .getOrNull(1)?.toInt()?.and(255)
         check(actual == id) {
-            "EQ verification failed: requested $id, earbuds reported ${actual ?: "unknown"}"
+            "EQ verification failed: requested " + id + ", earbuds reported " + (actual ?: "unknown")
         }
     }
 
@@ -66,21 +66,20 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         if (p.size < 2) return "Battery unavailable"
         val names = mapOf(1 to "Left", 2 to "Right", 3 to "Case")
         val count = p[1].toInt() and 255
-        val out = mutableListOf<String>(); var i = 2
+        val out = mutableListOf<String>()
+        var i = 2
         repeat(count) {
             if (i + 1 < p.size) {
-                val kind = p[i].toInt() and 255; val raw = p[i+1].toInt() and 255
-                out += "${names[kind] ?: "Device"}: ${raw and 127}%${if (raw and 128 != 0) " charging" else ""}"
+                val kind = p[i].toInt() and 255
+                val raw = p[i + 1].toInt() and 255
+                out += (names[kind] ?: "Device") + ": " + (raw and 127) + "%" +
+                    (if (raw and 128 != 0) " charging" else "")
             }
             i += 2
         }
         return out.joinToString(" • ").ifBlank { "Battery unavailable" }
     }
 
-    @Synchronized fun closeQuietly() {
-        runCatching { socket?.close() }
-        socket = null
-    }
-
+    @Synchronized fun closeQuietly() { closed = true }
     override fun close() = closeQuietly()
 }
