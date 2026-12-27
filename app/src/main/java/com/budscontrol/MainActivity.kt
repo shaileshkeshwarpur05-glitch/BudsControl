@@ -57,17 +57,20 @@ class MainActivity : ComponentActivity() {
             val c = client ?: return@launch
             busy = true
             status = "Reading ANC, EQ, game mode and feature settings…"
-            val result = withContext(Dispatchers.IO) {
-                val noise = runCatching { c.getNoise() }
-                val eq = runCatching { c.readCurrentEq() }
-                val features = runCatching { c.readFeatureStates() }
-                val batteryRead = runCatching { c.readBattery() }
-                listOf(noise, eq, features, batteryRead)
+            val reads = withContext(Dispatchers.IO) {
+                Triple(
+                    runCatching { c.getNoise() },
+                    Pair(
+                        runCatching { c.readCurrentEq() },
+                        runCatching { c.readFeatureStates() }
+                    ),
+                    runCatching { c.readBattery() }
+                )
             }
-            val noise = result[0]
-            val eq = result[1]
-            val features = result[2]
-            val batteryRead = result[3]
+            val noise = reads.first
+            val eq = reads.second.first
+            val features = reads.second.second
+            val batteryRead = reads.third
             noise.onSuccess { reportedNoise ->
                 selectedNoise = if (reportedNoise == 0x04 || reportedNoise == 0x08 || reportedNoise == 0x10) T310Protocol.ANC else reportedNoise
                 selectedAncLevel = when (reportedNoise) {
