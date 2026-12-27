@@ -59,11 +59,18 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
             "Moderate" -> 4
             else -> error("Unknown ANC level")
         }
-        val mask = 1 shl (slot % 8)
-        val payload = byteArrayOf(1, 1, mask.toByte())
-        request(T310Protocol.SET_NOISE, payload).ok()
-        check(getNoise() == T310Protocol.ANC) {
-            "Earbuds did not remain in ANC mode after changing its level"
+        val mask = 1 shl slot
+        val expectedReport = when (level) {
+            "Mild" -> 0x04
+            "Max" -> 0x08
+            "Moderate" -> 0x10
+            else -> error("Unknown ANC level")
+        }
+        request(T310Protocol.SET_NOISE, byteArrayOf(1, 1, mask.toByte())).ok()
+        val actual = getNoise()
+        check(actual == expectedReport) {
+            "ANC level verification failed: requested $level (0x%02X), earbuds reported 0x%02X"
+                .format(expectedReport, actual)
         }
         return level
     }
