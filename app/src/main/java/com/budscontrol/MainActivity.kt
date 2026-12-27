@@ -10,6 +10,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -51,6 +63,8 @@ class MainActivity : ComponentActivity() {
 
     private var selectedNoise by mutableStateOf<Int?>(null)
     private var selectedEq by mutableStateOf<Int?>(null)
+    private var selectedAncLevel by mutableStateOf("Max")
+    private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
 
     private var client: T310Controller? = null
@@ -92,20 +106,26 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        FeatureCard("Noise control", "ANC, Transparency and Off") {
+                        FeatureCard("Noise control", "Choose your listening mode") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { applyNoiseMode(scope, T310Protocol.ANC) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.ANC) "✓ ANC" else "ANC") }
-                                Button(onClick = { applyNoiseMode(scope, T310Protocol.TRANSPARENCY) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.TRANSPARENCY) "✓ Transparency" else "Transparency") }
-                                OutlinedButton(onClick = { applyNoiseMode(scope, T310Protocol.NORMAL) }, enabled = connected, modifier = Modifier.weight(1f)) { Text(if (selectedNoise == T310Protocol.NORMAL) "✓ Off" else "Off") }
+                                NoiseModeTile("Noise cancellation", Icons.Default.Headphones, selectedNoise == T310Protocol.ANC, connected && !busy, Modifier.weight(1f)) { if (selectedNoise != T310Protocol.ANC) applyNoiseMode(scope, T310Protocol.ANC) }
+                                NoiseModeTile("Off", Icons.Default.PersonOutline, selectedNoise == T310Protocol.NORMAL, connected && !busy, Modifier.weight(1f)) { if (selectedNoise != T310Protocol.NORMAL) applyNoiseMode(scope, T310Protocol.NORMAL) }
+                                NoiseModeTile("Transparency", Icons.Default.Hearing, selectedNoise == T310Protocol.TRANSPARENCY, connected && !busy, Modifier.weight(1f)) { if (selectedNoise != T310Protocol.TRANSPARENCY) applyNoiseMode(scope, T310Protocol.TRANSPARENCY) }
                             }
-                            if (selectedNoise == T310Protocol.TRANSPARENCY) {
-                                HorizontalDivider()
-                                Text("Transparency settings", style = MaterialTheme.typography.titleMedium)
-                                FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") }
-                                FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
+                            AnimatedVisibility(visible = selectedNoise == T310Protocol.ANC, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HorizontalDivider()
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) { Text("Noise cancellation", style = MaterialTheme.typography.titleMedium); Text(selectedAncLevel, color = MaterialTheme.colorScheme.primary) }
+                                        TextButton(onClick = { ancSheetOpen = true }, enabled = connected && !busy) { Icon(Icons.Default.Tune, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Change") }
+                                    }
+                                    FeatureSwitchRow("Wind noise reduction", featureStates[0x1A] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x1A, it, "Wind noise reduction") }
+                                }
+                            }
+                            AnimatedVisibility(visible = selectedNoise == T310Protocol.TRANSPARENCY, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HorizontalDivider(); Text("Transparency settings", style = MaterialTheme.typography.titleMedium); FeatureSwitchRow("Enhance voices", featureStates[0x09] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x09, it, "Enhance voices") } }
                             }
                         }
-
                         FeatureCard("Sound effects", "EQ and audio enhancements") {
                             Text("EQ presets", style = MaterialTheme.typography.titleSmall)
                             listOf("Nature Balance", "Bass Boost", "Clear Vocals", "Clear Bass").forEachIndexed { i, name ->
