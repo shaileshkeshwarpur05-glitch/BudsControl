@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
     private var selectedNoise by mutableStateOf<Int?>(null)
     private var selectedEq by mutableStateOf<Int?>(null)
-    private var selectedAncLevel by mutableStateOf("Max")
+    private var selectedAncLevel by mutableStateOf("Not synced")
     private var ancSheetOpen by mutableStateOf(false)
     private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
 
