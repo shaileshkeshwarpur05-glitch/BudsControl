@@ -30,6 +30,29 @@ class MainActivity : ComponentActivity() {
     private var battery by mutableStateOf("Battery: checking…")
     private var busy by mutableStateOf(false)
     private var connected by mutableStateOf(false)
+    private fun refreshAllSettings(scope: CoroutineScope) {
+        scope.launch {
+            val c = client ?: return@launch
+            busy = true
+            status = "Reading ANC, EQ, game mode and feature settings…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching { Triple(c.getNoise(), c.readCurrentEq(), c.readFeatureStates()) to c.readBattery() }
+            }
+            result.onSuccess {
+                selectedNoise = it.first.first
+                selectedEq = it.first.second
+                featureStates = it.first.third
+                battery = it.second
+                status = "Connected • Earbud settings synced"
+            }.onFailure { status = "Settings read failed: " + it.message }
+            busy = false
+        }
+    }
+
+    private var selectedNoise by mutableStateOf<Int?>(null)
+    private var selectedEq by mutableStateOf<Int?>(null)
+    private var featureStates by mutableStateOf<Map<Int, Boolean>>(emptyMap())
+
     private var client: T310Controller? = null
     private var autoConnectPending = false
 
@@ -195,7 +218,7 @@ class MainActivity : ComponentActivity() {
         }
         if (client != null) {
             // Opening the app again refreshes the battery without forcing a new RFCOMM session.
-            if (scope != null) readBattery(scope)
+            if (scope != null) refreshAllSettings(scope)
             return
         }
         if (busy) return
@@ -212,9 +235,8 @@ class MainActivity : ComponentActivity() {
                 client = it
                 connected = true
                 deviceLabel = d.name ?: "realme Buds T310"
-                status = "Connected"
-                // Automatic battery read immediately after connection/app launch.
-                readBattery(jobScope)
+                status = "Connected • Syncing settings…"
+                refreshAllSettings(jobScope)
             }.onFailure {
                 connected = false
                 status = "Connection failed: ${it.message}"
@@ -228,7 +250,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (client != null && Build.VERSION.SDK_INT < 31 ||
             (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)) {
-            readBattery(kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+            refreshAllSettings(kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
         }
     }
 
