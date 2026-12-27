@@ -72,10 +72,10 @@ internal object T310Protocol {
         return command to body.copyOfRange(packetOffset + 5, packetOffset + 5 + payloadSize)
     }
 
-    fun response(input: InputStream, command: Int): ByteArray {
+    fun response(input: InputStream, command: Int, onPush: (Int, ByteArray) -> Unit = { _, _ -> }): ByteArray {
         repeat(16) {
             val (receivedCommand, payload) = readFrame(input)
-            if (receivedCommand == (command or RESPONSE)) return payload
+            if (receivedCommand == (command or RESPONSE)) return payload\n            onPush(receivedCommand, payload)
         }
         error("No matching response for command 0x%04X".format(command))
     }
