@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                                 Text(status, style = MaterialTheme.typography.bodyMedium)
                                 Text(battery, style = MaterialTheme.typography.titleMedium)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { connectPairedDevice(scope) }, enabled = !busy) { Text("Reconnect") }
+                                    OutlinedButton(onClick = { connectPairedDevice(scope, forceNewSocket = true) }, enabled = !busy) { Text("Reconnect") }
                                     OutlinedButton(onClick = { readBattery(scope) }, enabled = connected) { Text("Refresh battery") }
                                 }
                             }
@@ -769,7 +769,7 @@ class MainActivity : ComponentActivity() {
         } else connectPairedDevice()
     }
 
-    private fun connectPairedDevice(scope: CoroutineScope? = null) {
+    private fun connectPairedDevice(scope: CoroutineScope? = null, forceNewSocket: Boolean = false) {
         val jobScope = scope ?: kotlinx.coroutines.CoroutineScope(Dispatchers.Main)
         paired = runCatching {
             getSystemService(BluetoothManager::class.java).adapter?.bondedDevices?.filter {
@@ -783,15 +783,15 @@ class MainActivity : ComponentActivity() {
             battery = "Battery: unavailable"
             return
         }
-        if (client?.isConnected() == true) {
-            // Reuse only a live RFCOMM session; a failed command closes the old socket.
+        // A BluetoothSocket can keep isConnected=true after the earbuds have
+        // dropped the remote link. An explicit Reconnect must always create a new socket.
+        if (!forceNewSocket && client?.isConnected() == true) {
             if (scope != null) refreshAllSettings(scope)
             return
-        } else {
-            client?.close()
-            client = null
-            connected = false
         }
+        client?.close()
+        client = null
+        connected = false
         if (busy) return
         busy = true
         status = "Connecting to ${d.name ?: "T310"}…"
