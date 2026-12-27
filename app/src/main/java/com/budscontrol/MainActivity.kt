@@ -64,10 +64,10 @@ class MainActivity : ComponentActivity() {
                                         status = "Connected"
                                         readBattery(scope)
                                     }.onFailure {
-                                        status = "Connection failed: \${it.message}"
+                                        status = "Connection failed: ${it.message}"
                                     }
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Connect: \${d.name ?: "T310"}") }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Connect: ${d.name ?: "T310"}") }
                         }
                         HorizontalDivider()
                         Text("Noise control", style = MaterialTheme.typography.titleMedium)
@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
             }.onFailure {
                 client?.close()
                 client = null
-                status = "Connection lost: \${it.message}. Tap Connect again."
+                status = "Connection lost: ${it.message}. Tap Connect again."
             }
         }
     }
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
             result.onSuccess { battery = it }.onFailure {
                 client?.close()
                 client = null
-                status = "Battery read failed; connection closed: \${it.message}"
+                status = "Battery read failed; connection closed: ${it.message}"
             }
         }
     }
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             getSystemService(BluetoothManager::class.java).adapter?.bondedDevices?.filter {
                 (it.name ?: "").contains("T310", true)
             } ?: emptyList()
-        }.getOrElse { status = "Bluetooth error: \${it.message}"; emptyList() }
+        }.getOrElse { status = "Bluetooth error: ${it.message}"; emptyList() }
         if (paired.isEmpty()) status = "No paired T310 found. Pair it in Bluetooth settings."
     }
 
