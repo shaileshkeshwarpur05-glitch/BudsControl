@@ -118,7 +118,7 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
     }
 
     @Synchronized fun setFeature(id: Int, enabled: Boolean): Map<Int, Boolean> {
-        require(id in listOf(0x06, 0x08, 0x09, 0x11, 0x1A, 0x1B, 0x1D))
+        require(id in listOf(0x06, 0x08, 0x09, 0x1A, 0x1D))
         request(T310Protocol.SET_FEATURE, byteArrayOf(id.toByte(), if (enabled) 1 else 0)).ok()
         val states = readFeatureStates()
         check(states[id] == enabled) {
@@ -127,13 +127,72 @@ internal class T310Controller(private val device: BluetoothDevice) : Closeable {
         return states
     }
 
+    @Synchronized fun setSpatialAudio(enabled: Boolean): Map<Int, Boolean> {
+        if (enabled) {
+            request(T310Protocol.SET_SPATIAL_SOURCE, byteArrayOf(0)).ok()
+            request(T310Protocol.SET_FEATURE, byteArrayOf(0x1B, 1)).ok()
+        } else {
+            request(T310Protocol.SET_FEATURE, byteArrayOf(0x1B, 0)).ok()
+        }
+        val states = readFeatureStates()
+        check(states[0x1B] == enabled) {
+            "Spatial Audio verification failed: requested $enabled, earbuds reported ${states[0x1B]}"
+        }
+        return states
+    }
+
+    @Synchronized fun setDualDevice(enabled: Boolean): Map<Int, Boolean> {
+        request(T310Protocol.SET_FEATURE, byteArrayOf(0x11, if (enabled) 1 else 0)).ok()
+        val states = readFeatureStates()
+        check(states[0x11] == enabled) {
+            "Dual Device verification failed: requested $enabled, earbuds reported ${states[0x11]}"
+        }
+        // Phone auto-switch state follows the dual toggle: 08 00 01 after off, 08 00 00 after on.
+        request(T310Protocol.SET_PHONE_STATE, byteArrayOf(0x08, 0x00, if (enabled) 0 else 1)).ok()
+        return states
+    }
+
+    data class LinkedDevice(val mac: String, val name: String, val connected: Boolean)
+
+    @Synchronized fun readLinkedDevices(): List<LinkedDevice> {
+        val p = request(T310Protocol.GET_DUAL_DEVICES, byteArrayOf()).ok()
+        require(p.size >= 2) { "Short dual-device list response" }
+        val count = p[1].toInt() and 255
+        var i = 2
+        val devices = mutableListOf<LinkedDevice>()
+        repeat(count) {
+            require(i + 8 <= p.size) { "Malformed dual-device entry" }
+            val macBytes = p.copyOfRange(i, i + 6).reversedArray()
+            i += 6
+            val entryLength = p[i++].toInt() and 255
+            require(entryLength >= 3 && i + entryLength <= p.size) { "Malformed dual-device entry length" }
+            val state = p[i].toInt() and 255
+            val nameLength = p[i + 2].toInt() and 255
+            require(nameLength <= entryLength - 3) { "Malformed dual-device name" }
+            val name = String(p, i + 3, nameLength, Charsets.UTF_8)
+            val mac = macBytes.joinToString(":") { b -> "%02X".format(b.toInt() and 255) }
+            devices += LinkedDevice(mac, name.ifBlank { "Unknown device" }, state == 2)
+            i += entryLength
+        }
+        return devices
+    }
+
+    @Synchronized fun actOnLinkedDevice(mac: String, action: Int): List<LinkedDevice> {
+        require(action in 0..2)
+        val bytes = mac.split(":").map { it.toInt(16).toByte() }.toByteArray()
+        require(bytes.size == 6) { "Invalid Bluetooth address" }
+        // T310 profile advertises realme Link's 0x040B device-action path.
+        request(T310Protocol.SET_DEVICE_ACTION, byteArrayOf(1) + bytes.reversedArray() + byteArrayOf(action.toByte())).ok()
+        return readLinkedDevices()
+    }
+
     @Synchronized fun setEq(id: Int) {
-        require(id in 0..3)
-        request(T310Protocol.SET_EQ, byteArrayOf(id.toByte())).ok()
+        val presetId = when (id) { 0 -> 101; 1 -> 103; 2 -> 102; 3 -> 104; else -> error("Unknown EQ preset") }
+        request(T310Protocol.SET_EQ, byteArrayOf(presetId.toByte())).ok()
         val actual = request(T310Protocol.GET_EQ, byteArrayOf()).ok()
             .getOrNull(1)?.toInt()?.and(255)
-        check(actual == id) {
-            "EQ verification failed: requested $id, earbuds reported ${actual ?: "unknown"}"
+        check(actual == presetId) {
+            "EQ verification failed: requested preset $presetId, earbuds reported ${actual ?: "unknown"}"
         }
     }
 
