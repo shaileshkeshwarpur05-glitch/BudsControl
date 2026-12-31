@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
         val c = client ?: return
         scope.launch {
             busy = true
+            fitTestStopRequested = false
             fitTestRunning = true
             fitTestResult = null
             fitTestStatus = "Starting fit test…"
@@ -128,14 +129,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopFitTest(scope: CoroutineScope) {
-        val c = client ?: return
-        scope.launch {
-            busy = true
-            withContext(Dispatchers.IO) { runCatching { c.stopFitTest() } }
-            fitTestRunning = false
-            fitTestStatus = "Fit test stopped."
-            busy = false
-        }
+        // The running fit-test coroutine owns the command loop and will send
+        // the stop command itself after observing this request.
+        fitTestStopRequested = true
+        fitTestStatus = "Stopping fit test…"
     }
 
     private fun refreshGestures(scope: CoroutineScope) {
@@ -230,7 +227,9 @@ class MainActivity : ComponentActivity() {
                     else -> selectedAncLevel
                 }
             }
-            eq.onSuccess { selectedEq = it }
+            eq.onSuccess { actual ->
+                selectedEq = when (actual) { 103 -> 0; 101 -> 1; 104 -> 2; 102 -> 3; else -> null }
+            }
             features.onSuccess { featureStates = it; spatialMode = if (it[0x1B] == true) 1 else 0 }
             batteryRead.onSuccess { battery = it }.onFailure { battery = "Battery: unavailable" }
             val failures = listOfNotNull(
@@ -401,7 +400,7 @@ class MainActivity : ComponentActivity() {
                                         FeatureSwitchRow("Game Mode", featureStates[0x06] == true, connected && !busy) { toggleTransparencyFeature(scope, 0x06, it, "Game Mode") }
                                     }
                                     "spatial" -> {
-                                        Text("Fixed 3D audio is rendered by the earbuds. This control uses the T310 spatial-type command and checks the mode reported back by the earbuds.")
+                                        Text("Fixed 3D audio is rendered by the earbuds. This control uses the T310 feature switch and checks the mode reported back by the earbuds.")
                                         FeatureSwitchRow("Spatial Audio", spatialMode == 1, connected && !busy) { setSpatialAudio(scope, it) }
                                         Text(if (spatialMode == null) "Current mode has not been read yet." else if (spatialMode == 1) "Earbuds report: Fixed 3D audio ON" else "Earbuds report: OFF", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                     }
@@ -434,7 +433,7 @@ class MainActivity : ComponentActivity() {
                                             Text(fitTestStatus)
                                             OutlinedButton(
                                                 onClick = { stopFitTest(scope) },
-                                                enabled = connected && !busy,
+                                                enabled = connected,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) { Text("Stop test") }
                                         } else {
@@ -700,7 +699,7 @@ class MainActivity : ComponentActivity() {
             val c = client ?: return@launch
             busy = true
             val result = withContext(Dispatchers.IO) { runCatching { c.setEq(id); c.readCurrentEq() } }
-            result.onSuccess { selectedEq = it; status = label + " selected" }
+            result.onSuccess { selectedEq = id; status = label + " selected and verified" }
                 .onFailure { reportOperationFailure(c, "EQ change failed: " + it.message) }
             busy = false
         }
